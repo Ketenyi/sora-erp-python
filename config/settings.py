@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     "apps.helpdesk",
     "apps.assets",
     "apps.pos",
+    "apps.signatures",
     "apps.saas",
 ]
 

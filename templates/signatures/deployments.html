@@ -1,0 +1,86 @@
+{% extends "signatures/_base.html" %}
+{% load humanize sora_tags %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-paper-plane"></i> Signature deliveries</h1>
+        <p>Every mailbox publish attempt with its provider, template revision and result.</p>
+    </div>
+    <div class="page-actions">
+        <a href="{% url 'signatures_deployments_csv' %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" class="btn btn-secondary"><i class="fas fa-file-csv"></i> Export CSV</a>
+        <a href="{% url 'signatures_queue' %}" class="btn btn-secondary"><i class="fas fa-inbox"></i> Delivery queue</a>
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+<div class="card">
+    <div class="card-header">
+        <form method="get" class="filter-bar">
+            <div class="form-group">
+                <label>Search</label>
+                <input type="text" name="q" class="form-control" value="{{ query }}" placeholder="Name or employee code">
+            </div>
+            <div class="form-group">
+                <label>Status</label>
+                <select name="status" class="form-control">
+                    <option value="">All</option>
+                    <option value="success" {% if status == "success" %}selected{% endif %}>Published</option>
+                    <option value="failed" {% if status == "failed" %}selected{% endif %}>Failed</option>
+                    <option value="manual" {% if status == "manual" %}selected{% endif %}>Manual hand-off</option>
+                    <option value="skipped" {% if status == "skipped" %}selected{% endif %}>Skipped</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Provider</label>
+                <select name="provider" class="form-control">
+                    <option value="">All</option>
+                    <option value="microsoft" {% if provider == "microsoft" %}selected{% endif %}>Microsoft 365</option>
+                    <option value="google" {% if provider == "google" %}selected{% endif %}>Google Workspace</option>
+                </select>
+            </div>
+            <div class="form-group"><button class="btn btn-primary"><i class="fas fa-filter"></i> Filter</button></div>
+            {% if query or status or provider %}<div class="form-group"><a href="{% url 'signatures_deployments' %}" class="btn btn-secondary">Reset</a></div>{% endif %}
+        </form>
+    </div>
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>When</th>
+                    <th>Person</th>
+                    <th>Provider</th>
+                    <th>Action</th>
+                    <th>Status</th>
+                    <th>Revision</th>
+                    <th class="text-right">Duration</th>
+                    <th>Message</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in page_obj %}
+                <tr>
+                    <td class="sig-muted sig-nowrap">{{ row.created_at|date:"M d, Y" }}<div style="font-size:11px;">{{ row.created_at|date:"H:i" }}</div></td>
+                    <td>
+                        <a href="{% url 'signatures_employee' pk=row.assignment.pk %}"><strong>{{ row.assignment.resolved_display_name }}</strong></a>
+                        <div class="sig-muted" style="font-size:11px;">{{ row.assignment.employee.employee_code }}</div>
+                    </td>
+                    <td>{% if row.provider == "google" %}Google Workspace{% elif row.provider == "microsoft" %}Microsoft 365{% else %}<span class="sig-muted">Manual</span>{% endif %}</td>
+                    <td>{{ row.action|capfirst }}</td>
+                    <td><span class="badge badge-{{ row.status|status_class }}">{{ row.get_status_display }}</span></td>
+                    <td class="mono">v{{ row.template_version|default:"—" }}</td>
+                    <td class="text-right mono">{{ row.duration_ms|intcomma }} ms</td>
+                    <td class="sig-muted" style="max-width: 320px; white-space: normal;">{{ row.message|default:"—"|truncatechars:160 }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="8"><div class="empty-state"><i class="fas fa-paper-plane"></i><p>No delivery attempts match this view.</p><a href="{% url 'signatures_employees' %}">Go to people</a></div></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "partials/pagination.html" %}
+</div>
+{% endblock %}

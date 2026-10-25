@@ -438,6 +438,44 @@ class PosSettingsForm(SettingsFormMixin, forms.Form):
         label="Refund window (days)",
         help_text="0 allows refunds at any time after the sale.",
     )
+    pos_operator_idle_minutes = forms.IntegerField(
+        required=False,
+        min_value=0,
+        max_value=240,
+        initial=15,
+        label="Operator idle lock (minutes)",
+        help_text="Locks the terminal when no sale is made for this long. 0 disables the idle lock.",
+    )
+    pos_sales_account = forms.CharField(
+        required=False,
+        max_length=20,
+        label="Sales revenue account",
+        help_text="Default 4000. Used for POS sales and refunds.",
+    )
+    pos_vat_account = forms.CharField(
+        required=False,
+        max_length=20,
+        label="VAT account",
+        help_text="Default 2100. Output VAT on sales and VAT reversed on refunds.",
+    )
+    pos_receivable_account = forms.CharField(
+        required=False,
+        max_length=20,
+        label="Receivable account",
+        help_text="Default 1100. Used when a sale is put on account.",
+    )
+    pos_refund_account = forms.CharField(
+        required=False,
+        max_length=20,
+        label="Refund expense account",
+        help_text="Default 4000. Debit account for refunded sales.",
+    )
+    pos_cash_account = forms.CharField(
+        required=False,
+        max_length=20,
+        label="Default tender account",
+        help_text="Default 1000. Used when a tender has no specific account.",
+    )
 
     def __init__(self, *args, initial_settings=None, **kwargs):
         settings = initial_settings or {}
@@ -445,8 +483,47 @@ class PosSettingsForm(SettingsFormMixin, forms.Form):
             "pos_receipt_footer": settings.get("pos_receipt_footer", ""),
             "pos_max_discount_percent": settings.get("pos_max_discount_percent", "100"),
             "pos_refund_window_days": settings.get("pos_refund_window_days", "0"),
+            "pos_operator_idle_minutes": settings.get("pos_operator_idle_minutes", "15"),
+            "pos_sales_account": settings.get("pos_sales_account", "4000"),
+            "pos_vat_account": settings.get("pos_vat_account", "2100"),
+            "pos_receivable_account": settings.get("pos_receivable_account", "1100"),
+            "pos_refund_account": settings.get("pos_refund_account", "4000"),
+            "pos_cash_account": settings.get("pos_cash_account", "1000"),
         }
         super().__init__(*args, initial=initial, **kwargs)
+        for field in (
+            "pos_sales_account",
+            "pos_vat_account",
+            "pos_receivable_account",
+            "pos_refund_account",
+            "pos_cash_account",
+        ):
+            self.fields[field].widget.attrs["list"] = "posChartAccounts"
+
+    def _clean_account(self, field):
+        code = (self.cleaned_data.get(field) or "").strip()
+        if not code:
+            return ""
+        from apps.core.models import ChartOfAccount
+
+        if not ChartOfAccount.objects.filter(account_code=code).exists():
+            raise forms.ValidationError(f"No chart account uses the code {code}.")
+        return code
+
+    def clean_pos_sales_account(self):
+        return self._clean_account("pos_sales_account")
+
+    def clean_pos_vat_account(self):
+        return self._clean_account("pos_vat_account")
+
+    def clean_pos_receivable_account(self):
+        return self._clean_account("pos_receivable_account")
+
+    def clean_pos_refund_account(self):
+        return self._clean_account("pos_refund_account")
+
+    def clean_pos_cash_account(self):
+        return self._clean_account("pos_cash_account")
 
     def save(self):
         values = self.cleaned_data
@@ -463,6 +540,16 @@ class PosSettingsForm(SettingsFormMixin, forms.Form):
                     if values.get("pos_refund_window_days") is not None
                     else 0
                 ),
+                "pos_operator_idle_minutes": str(
+                    values.get("pos_operator_idle_minutes")
+                    if values.get("pos_operator_idle_minutes") is not None
+                    else 15
+                ),
+                "pos_sales_account": values.get("pos_sales_account") or "",
+                "pos_vat_account": values.get("pos_vat_account") or "",
+                "pos_receivable_account": values.get("pos_receivable_account") or "",
+                "pos_refund_account": values.get("pos_refund_account") or "",
+                "pos_cash_account": values.get("pos_cash_account") or "",
             }
         )
 
@@ -540,11 +627,15 @@ class PosPaymentMethodForm(SettingsFormMixin, forms.ModelForm):
             "requires_reference",
             "enabled",
             "sort_order",
+            "account_code",
         ]
         widgets = {
             "code": forms.TextInput(attrs={"placeholder": "e.g. airtel-money"}),
             "label": forms.TextInput(attrs={"placeholder": "e.g. Airtel Money"}),
             "etims_code": forms.TextInput(attrs={"placeholder": "e.g. 06", "maxlength": "4"}),
+            "account_code": forms.TextInput(
+                attrs={"placeholder": "e.g. 1000", "maxlength": "20"}
+            ),
         }
 
     def __init__(self, *args, **kwargs):
@@ -563,6 +654,16 @@ class PosPaymentMethodForm(SettingsFormMixin, forms.ModelForm):
 
     def clean_etims_code(self):
         return (self.cleaned_data.get("etims_code") or "").strip()
+
+    def clean_account_code(self):
+        code = (self.cleaned_data.get("account_code") or "").strip()
+        if not code:
+            return ""
+        from apps.core.models import ChartOfAccount
+
+        if not ChartOfAccount.objects.filter(account_code=code).exists():
+            raise forms.ValidationError(f"No chart account uses the code {code}.")
+        return code
 
     def clean(self):
         cleaned = super().clean()

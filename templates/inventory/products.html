@@ -66,7 +66,7 @@
                 {% for product in products %}
                 <tr>
                     <td class="mono"><strong>{{ product.product_code }}</strong></td>
-                    <td><a href="/inventory/products/view/{{ product.id }}"><strong>{{ product.name }}</strong></a>{% if product.sku %}<br><span class="info">SKU {{ product.sku }}</span>{% endif %}</td>
+                    <td><a href="/inventory/products/view/{{ product.id }}"><strong>{{ product.name }}</strong></a>{% if product.sku %}<br><span class="info">SKU {{ product.sku }}</span>{% endif %}{% if product.barcode %}<br><span class="info">Barcode {{ product.barcode }}</span>{% endif %}</td>
                     <td>{{ product.category_name }}</td>
                     <td class="text-right">{{ product.current_stock|floatformat:2 }} <span class="info">{{ product.unit }}</span></td>
                     <td class="text-right">{{ currency_symbol }} {{ product.cost_price|floatformat:2|intcomma }}</td>

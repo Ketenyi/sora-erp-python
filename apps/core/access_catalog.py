@@ -128,6 +128,20 @@ MODULE_CATALOG = {
             ("dashboard", "Dashboard"),
             ("sales", "Sales history"),
             ("sessions", "Sessions & cash-up"),
+            ("operators", "Cashier PINs"),
+        ],
+    },
+    "signatures": {
+        "label": "Signatures & Digital Cards",
+        "submodules": [
+            ("dashboard", "Overview"),
+            ("employees", "People & cards"),
+            ("templates", "Signature templates"),
+            ("banners", "Campaign banners"),
+            ("deployments", "Deliveries & queue"),
+            ("integrations", "Mailbox connections"),
+            ("wallet", "Wallet designs"),
+            ("settings", "Signature settings"),
         ],
     },
 }
@@ -223,7 +237,17 @@ ROUTE_TARGETS: list[tuple[str, tuple[tuple[str, str], ...]]] = [
     ("/pos/dashboard", (("pos", "dashboard"),)),
     ("/pos/sales", (("pos", "sales"),)),
     ("/pos/sessions", (("pos", "sessions"),)),
+    ("/pos/operators", (("pos", "operators"),)),
     ("/pos", (("pos", "terminal"),)),
+    ("/signatures/employees", (("signatures", "employees"),)),
+    ("/signatures/templates", (("signatures", "templates"),)),
+    ("/signatures/banners", (("signatures", "banners"),)),
+    ("/signatures/deployments", (("signatures", "deployments"),)),
+    ("/signatures/queue", (("signatures", "deployments"),)),
+    ("/signatures/integrations", (("signatures", "integrations"),)),
+    ("/signatures/wallet", (("signatures", "wallet"),)),
+    ("/signatures/settings", (("signatures", "settings"),)),
+    ("/signatures", (("signatures", "dashboard"),)),
 ]
 
 

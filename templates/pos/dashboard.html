@@ -66,7 +66,7 @@
                         {% for sale in recent_sales %}
                         <tr>
                             <td class="mono"><strong>{{ sale.sale_number }}</strong>{% if sale.status == "voided" %} <span class="badge badge-danger">Voided</span>{% endif %}</td>
-                            <td>{{ sale.cashier_name }}</td>
+                            <td>{{ sale.operator_name|default:sale.cashier_name }}</td>
                             <td>{{ sale.created_at|date:"M d, H:i" }}</td>
                             <td>{{ sale.payment_label }}</td>
                             <td class="text-right money">{{ currency_symbol }} {{ sale.total_amount|floatformat:2|intcomma }}</td>

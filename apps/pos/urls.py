@@ -16,4 +16,9 @@ urlpatterns = [
     path("sessions/open", views.session_open),
     path("sessions/<int:session_id>", views.session_detail),
     path("sessions/<int:session_id>/close", views.session_close),
+    path("sessions/<int:session_id>/report", views.session_report),
+    path("sessions/<int:session_id>/report.csv", views.session_report_csv),
+    path("operators", views.operator_settings),
+    path("api/lookup", views.api_lookup),
+    path("api/operator", views.api_operator),
 ]

@@ -4,7 +4,7 @@
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'css/module.css' %}">
 <style>
-    .tender-row { display: grid; grid-template-columns: 120px 1.2fr 1fr repeat(4, auto) 70px auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid #eef2f6; }
+    .tender-row { display: grid; grid-template-columns: 105px 1.1fr .8fr 88px repeat(4, auto) 64px auto; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid #eef2f6; }
     .tender-row:last-child { border-bottom: 0; }
     .tender-row .form-control { padding: 6px 8px; font-size: 12px; }
     .tender-check { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #475569; white-space: nowrap; }
@@ -37,12 +37,62 @@
                 {{ policy_form.pos_refund_window_days.errors }}
                 <div class="info">{{ policy_form.pos_refund_window_days.help_text }}</div>
             </div>
+            <div class="form-group">
+                <label for="{{ policy_form.pos_operator_idle_minutes.id_for_label }}">{{ policy_form.pos_operator_idle_minutes.label }}</label>
+                {{ policy_form.pos_operator_idle_minutes }}
+                {{ policy_form.pos_operator_idle_minutes.errors }}
+                <div class="info">{{ policy_form.pos_operator_idle_minutes.help_text }}</div>
+            </div>
         </div>
         <div class="form-group">
             <label for="{{ policy_form.pos_receipt_footer.id_for_label }}">{{ policy_form.pos_receipt_footer.label }}</label>
             {{ policy_form.pos_receipt_footer }}
             {{ policy_form.pos_receipt_footer.errors }}
             <div class="info">{{ policy_form.pos_receipt_footer.help_text }}</div>
+        </div>
+
+        <div style="border-top: 1px solid #eef2f6; margin: 18px 0; padding-top: 16px;">
+            <h3 style="font-size: 14px; margin: 0 0 4px;"><i class="fas fa-scale-balanced"></i> General ledger mapping</h3>
+            <p class="info" style="margin: 0 0 14px;">Every completed sale, refund and void posts a balanced journal entry to these accounts. Tender-specific accounts override the default below.</p>
+            {% if missing_accounts %}
+            <div class="alert alert-error" style="margin-bottom: 14px;">These mapped accounts are missing from the chart: {{ missing_accounts|join:", " }}. Journal entries will be skipped until they exist.</div>
+            {% endif %}
+            <datalist id="posChartAccounts">
+                {% for account in accounts %}<option value="{{ account.account_code }}">{{ account.account_code }} · {{ account.account_name }}</option>{% endfor %}
+            </datalist>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="{{ policy_form.pos_sales_account.id_for_label }}">{{ policy_form.pos_sales_account.label }}</label>
+                    {{ policy_form.pos_sales_account }}
+                    {{ policy_form.pos_sales_account.errors }}
+                    <div class="info">{{ policy_form.pos_sales_account.help_text }}</div>
+                </div>
+                <div class="form-group">
+                    <label for="{{ policy_form.pos_vat_account.id_for_label }}">{{ policy_form.pos_vat_account.label }}</label>
+                    {{ policy_form.pos_vat_account }}
+                    {{ policy_form.pos_vat_account.errors }}
+                    <div class="info">{{ policy_form.pos_vat_account.help_text }}</div>
+                </div>
+                <div class="form-group">
+                    <label for="{{ policy_form.pos_receivable_account.id_for_label }}">{{ policy_form.pos_receivable_account.label }}</label>
+                    {{ policy_form.pos_receivable_account }}
+                    {{ policy_form.pos_receivable_account.errors }}
+                    <div class="info">{{ policy_form.pos_receivable_account.help_text }}</div>
+                </div>
+                <div class="form-group">
+                    <label for="{{ policy_form.pos_refund_account.id_for_label }}">{{ policy_form.pos_refund_account.label }}</label>
+                    {{ policy_form.pos_refund_account }}
+                    {{ policy_form.pos_refund_account.errors }}
+                    <div class="info">{{ policy_form.pos_refund_account.help_text }}</div>
+                </div>
+                <div class="form-group">
+                    <label for="{{ policy_form.pos_cash_account.id_for_label }}">{{ policy_form.pos_cash_account.label }}</label>
+                    {{ policy_form.pos_cash_account }}
+                    {{ policy_form.pos_cash_account.errors }}
+                    <div class="info">{{ policy_form.pos_cash_account.help_text }}</div>
+                </div>
+            </div>
+            <div class="alert alert-info" style="margin-top: 6px;">Current mapping: Sales {{ mapping.sales }} · VAT {{ mapping.vat }} · Receivable {{ mapping.receivable }} · Refund {{ mapping.refund }} · Cash {{ mapping.cash }}</div>
         </div>
         <button type="submit" class="btn btn-primary"><i class="fas fa-floppy-disk"></i> Save Policy</button>
     </form>
@@ -60,7 +110,7 @@
     <div style="padding: 8px 18px 18px;">
         <p class="info" style="margin: 6px 0 12px;">Tenders are stored per workspace. The KRA code is sent to eTIMS as the payment type; cash tenders drive the drawer cash-up. Historical receipts keep the tender code even after a rename.</p>
         <div class="tender-row" style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:#94a3b8;">
-            <div>Code</div><div>Label</div><div>KRA code</div><div>Cash</div><div>On account</div><div>Reference</div><div>Enabled</div><div>Order</div><div></div>
+            <div>Code</div><div>Label</div><div>KRA code</div><div>GL account</div><div>Cash</div><div>On account</div><div>Reference</div><div>Enabled</div><div>Order</div><div></div>
         </div>
         {% for method in methods %}
         <form method="post" class="tender-row">
@@ -70,6 +120,7 @@
             <div class="tender-code">{{ method.code }}</div>
             <input type="text" class="form-control" name="label" value="{{ method.label }}" maxlength="64" required>
             <input type="text" class="form-control" name="etims_code" value="{{ method.etims_code }}" maxlength="4" placeholder="e.g. 01">
+            <input type="text" class="form-control" name="account_code" value="{{ method.account_code }}" maxlength="20" placeholder="Default" list="posChartAccounts">
             <label class="tender-check"><input type="checkbox" name="is_cash" value="1" {% if method.is_cash %}checked{% endif %}> Cash</label>
             <label class="tender-check"><input type="checkbox" name="is_credit" value="1" {% if method.is_credit %}checked{% endif %}> Credit</label>
             <label class="tender-check"><input type="checkbox" name="requires_reference" value="1" {% if method.requires_reference %}checked{% endif %}> Required</label>
@@ -104,6 +155,12 @@
                 <label for="{{ method_form.etims_code.id_for_label }}">KRA payment code</label>
                 {{ method_form.etims_code }}
                 {{ method_form.etims_code.errors }}
+            </div>
+            <div class="form-group">
+                <label for="{{ method_form.account_code.id_for_label }}">GL account</label>
+                {{ method_form.account_code }}
+                {{ method_form.account_code.errors }}
+                <div class="info">Optional. Leave blank to use the default tender account.</div>
             </div>
             <div class="form-group">
                 <label for="{{ method_form.sort_order.id_for_label }}">Sort order</label>

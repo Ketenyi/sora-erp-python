@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% load static humanize sora_tags %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/module.css' %}">
+<style>
+    .report-toolbar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-bottom: 14px; }
+    .report-sheet { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 34px 38px; box-shadow: 0 10px 30px rgba(15,23,42,.05); }
+    .report-head { display: flex; justify-content: space-between; gap: 24px; border-bottom: 2px solid #0f172a; padding-bottom: 18px; margin-bottom: 22px; }
+    .report-head h1 { margin: 0 0 4px; font-size: 26px; letter-spacing: -.02em; color: #0f172a; }
+    .report-head .muted { color: #64748b; font-size: 12px; }
+    .report-head .stamp { text-align: right; font-size: 12px; color: #475569; line-height: 1.7; }
+    .report-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+    @media (max-width: 900px) { .report-grid { grid-template-columns: 1fr; } .report-sheet { padding: 22px; } .report-head { flex-direction: column; } .report-head .stamp { text-align: left; } }
+    .report-section { margin-bottom: 22px; break-inside: avoid; }
+    .report-section h2 { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: #64748b; margin: 0 0 10px; }
+    .report-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .report-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #94a3b8; border-bottom: 1px solid #e2e8f0; padding: 6px 8px; }
+    .report-table td { padding: 7px 8px; border-bottom: 1px solid #f1f5f9; color: #334155; }
+    .report-table .text-right { text-align: right; }
+    .report-table tr.total td { font-weight: 800; color: #0f172a; border-top: 1px solid #cbd5e1; border-bottom: 0; }
+    .cashup { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px; }
+    .cashup .row { display: flex; justify-content: space-between; padding: 4px 0; font-size: 12px; color: #475569; }
+    .cashup .row.grand { border-top: 1px dashed #cbd5e1; margin-top: 6px; padding-top: 9px; font-size: 16px; font-weight: 800; color: #0f172a; }
+    .variance-pill { display: inline-block; border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 800; }
+    .variance-pill.good { background: #d1fae5; color: #047857; }
+    .variance-pill.bad { background: #fee2e2; color: #b91c1c; }
+    .signatures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 40px; }
+    .signatures div { border-top: 1px solid #94a3b8; padding-top: 7px; font-size: 11px; color: #64748b; }
+    .report-provisional { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 9px; padding: 10px 14px; font-size: 12px; margin-bottom: 18px; }
+    @media print {
+        .app-sidebar, .app-topbar, .page-head, .report-toolbar, .no-print, .sidebar, .topbar, nav, header { display: none !important; }
+        .app-main, .main-content, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+        .report-sheet { border: 0; box-shadow: none; padding: 0; }
+        a { color: inherit; text-decoration: none; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-file-invoice"></i> Shift Balancing Report</h1>
+        <p>Automated cash-up, payment mix and cashier breakdown for {{ session.session_number }}.</p>
+    </div>
+    <div class="page-actions">
+        <a href="/pos/sessions/{{ session.id }}" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Session</a>
+        <a href="/pos/sessions/{{ session.id }}/report.csv" class="btn btn-secondary"><i class="fas fa-file-csv"></i> Download CSV</a>
+        {% if session.status == "open" %}<a href="/pos/" class="btn btn-primary"><i class="fas fa-cash-register"></i> Terminal</a>{% endif %}
+    </div>
+</div>
+
+<div class="report-toolbar no-print">
+    <button type="button" class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> Print report</button>
+</div>
+
+{% if not closed %}
+<div class="report-provisional"><i class="fas fa-triangle-exclamation"></i> This report is provisional: the till is still open. Figures include sales taken so far and settle when the session is closed.</div>
+{% endif %}
+
+<div class="report-sheet">
+    <div class="report-head">
+        <div>
+            <h1>Shift Balancing Report</h1>
+            <div class="muted">{{ company_name|default:"SORA ERP" }}{% if company.address %} &middot; {{ company.address }}{% endif %}</div>
+            <div class="muted" style="margin-top:6px;">
+                <strong>{{ session.session_number }}</strong> &middot; {{ session.terminal_name }}
+                &middot; <span class="badge badge-{{ session.status|status_class }}">{{ session.get_status_display }}</span>
+            </div>
+        </div>
+        <div class="stamp">
+            <div>Opened by <strong>{{ session.opener_name }}</strong></div>
+            <div>{{ session.opened_at|date:"M d, Y H:i" }}</div>
+            {% if session.closed_at %}
+            <div>Closed by <strong>{{ session.closer_name|default:"-" }}</strong></div>
+            <div>{{ session.closed_at|date:"M d, Y H:i" }}</div>
+            {% endif %}
+            {% if report %}<div class="muted">Snapshot #{{ report.id }} &middot; {{ report.created_at|date:"M d, Y H:i" }}</div>{% endif %}
+        </div>
+    </div>
+
+    <div class="report-grid">
+        <div>
+            <div class="report-section">
+                <h2>Cash-up</h2>
+                <div class="cashup">
+                    <div class="row"><span>Opening float</span><span>{{ currency_symbol }} {{ session.opening_float|floatformat:2|intcomma }}</span></div>
+                    <div class="row"><span>Cash payments (net of change)</span><span>{{ currency_symbol }} {{ summary.cash|floatformat:2|intcomma }}</span></div>
+                    <div class="row"><span>Expected cash in drawer</span><span>{{ currency_symbol }} {{ expected_cash|floatformat:2|intcomma }}</span></div>
+                    {% if counted_cash is not None %}
+                    <div class="row"><span>Counted cash</span><span>{{ currency_symbol }} {{ counted_cash|floatformat:2|intcomma }}</span></div>
+                    <div class="row grand">
+                        <span>Variance</span>
+                        <span>
+                            {{ currency_symbol }} {{ variance|floatformat:2|intcomma }}
+                            {% if variance is not None %}
+                            <span class="variance-pill {% if variance %}bad{% else %}good{% endif %}">{% if variance %}Off balance{% else %}Balanced{% endif %}</span>
+                            {% endif %}
+                        </span>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="report-section">
+                <h2>Sales summary</h2>
+                <table class="report-table">
+                    <tbody>
+                        <tr><td>Completed sales</td><td class="text-right">{{ summary.count }}</td></tr>
+                        <tr><td>Gross sales</td><td class="text-right">{{ currency_symbol }} {{ summary.gross|floatformat:2|intcomma }}</td></tr>
+                        <tr><td>Refunds ({{ summary.refund_count }})</td><td class="text-right">- {{ currency_symbol }} {{ summary.refunds|floatformat:2|intcomma }}</td></tr>
+                        <tr><td>Discounts</td><td class="text-right">- {{ currency_symbol }} {{ summary.discounts|floatformat:2|intcomma }}</td></tr>
+                        <tr><td>Tax</td><td class="text-right">{{ currency_symbol }} {{ summary.tax|floatformat:2|intcomma }}</td></tr>
+                        <tr><td>Change given</td><td class="text-right">{{ currency_symbol }} {{ summary.change|floatformat:2|intcomma }}</td></tr>
+                        <tr class="total"><td>Net sales</td><td class="text-right">{{ currency_symbol }} {{ summary.net|floatformat:2|intcomma }}</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div>
+            <div class="report-section">
+                <h2>Payment mix</h2>
+                <table class="report-table">
+                    <thead><tr><th>Method</th><th class="text-right">Net amount</th></tr></thead>
+                    <tbody>
+                        {% for row in method_rows %}
+                        <tr><td>{{ row.label }}</td><td class="text-right">{{ currency_symbol }} {{ row.amount|floatformat:2|intcomma }}</td></tr>
+                        {% empty %}
+                        <tr><td colspan="2" class="text-muted">No payments recorded.</td></tr>
+                        {% endfor %}
+                        <tr class="total"><td>Total tender</td><td class="text-right">{{ currency_symbol }} {{ summary.net|floatformat:2|intcomma }}</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="report-section">
+                <h2>Operator breakdown</h2>
+                <table class="report-table">
+                    <thead><tr><th>Cashier</th><th class="text-right">Sales</th><th class="text-right">Takings</th><th class="text-right">Refunds</th><th class="text-right">Net</th><th class="text-right">Windows</th></tr></thead>
+                    <tbody>
+                        {% for operator in operators %}
+                        <tr>
+                            <td>{{ operator.name }}{% if operator.active %} <span class="badge badge-success">Active</span>{% endif %}</td>
+                            <td class="text-right">{{ operator.sales_count }}</td>
+                            <td class="text-right">{{ currency_symbol }} {{ operator.sales_total|floatformat:2|intcomma }}</td>
+                            <td class="text-right">{{ operator.refunds_count }}{% if operator.refunds_total %} &middot; {{ currency_symbol }} {{ operator.refunds_total|floatformat:2|intcomma }}{% endif %}</td>
+                            <td class="text-right">{{ currency_symbol }} {{ operator.net|floatformat:2|intcomma }}</td>
+                            <td class="text-right">{{ operator.windows|length }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="6" class="text-muted">No cashier windows recorded for this session.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                <div class="text-muted" style="font-size:11px; margin-top:8px;">Windows show how many times each cashier signed in to the till. Every switch is captured in the audit trail.</div>
+            </div>
+        </div>
+    </div>
+
+    {% if session.notes %}
+    <div class="report-section">
+        <h2>Notes</h2>
+        <div style="white-space: pre-line; font-size: 12px; color: #475569; border-left: 3px solid #c7d2fe; padding-left: 12px;">{{ session.notes }}</div>
+    </div>
+    {% endif %}
+
+    <div class="signatures">
+        <div>Cashier / till operator</div>
+        <div>Supervisor</div>
+        <div>Manager / finance</div>
+    </div>
+</div>
+{% endblock %}

@@ -44,6 +44,13 @@ class ProductForm(StyledFormMixin, forms.ModelForm):
         label="Product code",
         widget=forms.TextInput(attrs={"placeholder": "Leave blank to auto-generate"}),
     )
+    barcode = forms.CharField(
+        required=False,
+        label="Barcode",
+        max_length=64,
+        widget=forms.TextInput(attrs={"placeholder": "Scan or type the barcode / EAN"}),
+        help_text="Used by the POS scanner. Must be unique per workspace.",
+    )
     name = forms.CharField(label="Product name", max_length=255)
     category = forms.ModelChoiceField(
         queryset=ProductCategory.objects.filter(status="active").order_by("category_name"),
@@ -96,12 +103,22 @@ class ProductForm(StyledFormMixin, forms.ModelForm):
     class Meta:
         model = Product
         fields = [
-            "product_code", "name", "description", "unit", "type",
+            "product_code", "barcode", "name", "description", "unit", "type",
             "unit_price", "cost_price", "current_stock", "minimum_stock",
             "maximum_stock", "reorder_level", "reorder_quantity", "tax_rate",
             "status",
         ]
         widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+
+    def clean_barcode(self):
+        barcode = (self.cleaned_data.get("barcode") or "").strip()
+        if barcode:
+            existing = Product.objects.filter(barcode=barcode)
+            if self.instance.pk:
+                existing = existing.exclude(pk=self.instance.pk)
+            if existing.exists():
+                raise forms.ValidationError("Another product already uses this barcode.")
+        return barcode
 
     def save(self, commit=True):
         existing_code = None

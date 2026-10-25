@@ -1,0 +1,124 @@
+{% extends "signatures/_base.html" %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-bullhorn"></i> {% if created %}New campaign banner{% else %}Edit {{ banner.name }}{% endif %}</h1>
+        <p>{% if created %}Upload artwork, optionally point it at a landing page and choose when it may appear.{% else %}Last updated {{ banner.updated_at|default:banner.created_at|date:"M d, Y H:i" }}. Changes are queued for every signature using this campaign.{% endif %}</p>
+    </div>
+    <div class="page-actions">
+        <a href="{% url 'signatures_banners' %}" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Campaigns</a>
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+{% if form.non_field_errors %}
+<div class="alert alert-error"><strong>Please fix the following:</strong> {{ form.non_field_errors }}</div>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {{ form.image }}
+    <div class="detail-layout">
+        <div>
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-circle-info"></i> Campaign details</span></div>
+                <div style="padding: 20px;">
+                    <div class="form-grid">
+                        {% include "signatures/_field.html" with field=form.name %}
+                        {% include "signatures/_field.html" with field=form.campaign %}
+                        <div class="span-2">{% include "signatures/_field.html" with field=form.alt_text %}</div>
+                        <div class="span-2">{% include "signatures/_field.html" with field=form.link_url %}</div>
+                        {% include "signatures/_field.html" with field=form.status %}
+                        {% include "signatures/_field.html" with field=form.weight %}
+                        {% include "signatures/_field.html" with field=form.starts_at %}
+                        {% include "signatures/_field.html" with field=form.ends_at %}
+                    </div>
+                    <div class="info" style="margin-top:4px;">Dates are optional. Leave both blank for an always-on campaign.</div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-image"></i> Artwork</span></div>
+                <div style="padding: 20px;">
+                    <div class="sig-action-row" style="align-items:flex-start;">
+                        {% if banner.image %}
+                        <img id="bannerPreview" class="sig-thumb" style="width:220px; height:auto;" src="{% url 'signature_asset' token=banner.image.public_token %}" alt="Current banner">
+                        {% else %}
+                        <img id="bannerPreview" class="sig-thumb" style="width:220px; height:auto; display:none;" alt="Selected banner">
+                        <span class="sig-thumb-empty" id="bannerEmpty" style="width:220px; height:110px;"><i class="fas fa-image"></i></span>
+                        {% endif %}
+                        <div style="flex:1; min-width:220px;">
+                            {% include "signatures/_field.html" with field=form.image_upload %}
+                            <span class="info">Recommended width 1040 px. PNG, JPG, WEBP or GIF up to 3 MB. Wide artwork works best under email signatures.</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="page-actions" style="margin-top: 6px;">
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> {% if created %}Create campaign{% else %}Save campaign{% endif %}</button>
+                <a href="{% url 'signatures_banners' %}" class="btn btn-secondary">Cancel</a>
+            </div>
+        </div>
+
+        <div>
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-chart-simple"></i> Performance</span></div>
+                <div style="padding: 18px 20px;">
+                    <div class="sig-stats-inline">
+                        <div class="sig-stat-mini"><strong>{{ banner.impression_count|default:0 }}</strong><span>Impressions</span></div>
+                        <div class="sig-stat-mini"><strong>{{ banner.click_count|default:0 }}</strong><span>Clicks</span></div>
+                        <div class="sig-stat-mini"><strong>{{ banner.assignments.count|default:0 }}</strong><span>Signatures</span></div>
+                    </div>
+                    {% if banner.pk %}
+                    <div class="sig-details" style="margin-top:14px;">
+                        <div class="sig-detail-row"><span>Created</span><strong>{{ banner.created_at|date:"M d, Y" }}</strong></div>
+                        <div class="sig-detail-row"><span>Current window</span><strong>{% if banner.live %}Live now{% else %}Not live{% endif %}</strong></div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-shield-halved"></i> Safe by default</span></div>
+                <div style="padding: 16px 20px;">
+                    <div class="sig-dark-note">
+                        <strong>Signed click-through.</strong> Links are wrapped in a signed redirect so clicks can be counted without exposing visitor data. Only <strong>https</strong> destinations are accepted.
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-lightbulb"></i> Display tip</span></div>
+                <div style="padding: 16px 20px;">
+                    <p class="sig-muted" style="line-height:1.65; margin:0;">Leave "Default banner" empty inside a template to rotate all live campaigns. Assign a specific campaign on an employee when their signature should always show the same message.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+{% endblock %}
+
+{% block signature_js %}
+<script>
+(function () {
+    const input = document.getElementById('{{ form.image_upload.id_for_label }}');
+    const preview = document.getElementById('bannerPreview');
+    const empty = document.getElementById('bannerEmpty');
+    if (!input || !preview) return;
+    input.addEventListener('change', function () {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        const url = URL.createObjectURL(file);
+        preview.src = url;
+        preview.style.display = '';
+        if (empty) empty.style.display = 'none';
+        preview.onload = function () { URL.revokeObjectURL(url); };
+    });
+})();
+</script>
+{% endblock %}

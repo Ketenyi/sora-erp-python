@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/module.css' %}">
+<link rel="stylesheet" href="{% static 'css/signatures.css' %}">
+{% block signature_css %}{% endblock %}
+{% endblock %}
+
+{% block content %}
+{% block signature_content %}{% endblock %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    async function writeClipboard(value) {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(value);
+            return;
+        }
+        const area = document.createElement('textarea');
+        area.value = value;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.left = '-9999px';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        document.body.removeChild(area);
+    }
+    document.addEventListener('click', function (event) {
+        const button = event.target.closest('[data-copy]');
+        if (!button) return;
+        event.preventDefault();
+        const value = button.getAttribute('data-copy');
+        if (!value) return;
+        writeClipboard(value).then(function () {
+            const original = button.innerHTML;
+            button.textContent = 'Copied';
+            window.setTimeout(function () { button.innerHTML = original; }, 1600);
+        });
+    });
+})();
+</script>
+{% block signature_js %}{% endblock %}
+{% endblock %}

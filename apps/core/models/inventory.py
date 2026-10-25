@@ -12,6 +12,7 @@ class Product(TenantScopedModel):
     """Legacy table: products"""
     id = models.AutoField(primary_key=True)
     product_code = models.CharField(max_length=50)
+    barcode = models.CharField(max_length=64, blank=True, default="", db_index=True)
     product_name = models.CharField(max_length=255, null=True, blank=True)
     sku = models.CharField(max_length=50, null=True, blank=True)
     name = models.CharField(max_length=255)
@@ -42,6 +43,13 @@ class Product(TenantScopedModel):
             ("tenant", "product_code"),
             ("tenant", "sku"),
         )
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "barcode"],
+                condition=~models.Q(barcode=""),
+                name="uniq_product_barcode_per_tenant",
+            )
+        ]
         db_table = "products"
 
     def __str__(self):

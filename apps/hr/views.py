@@ -623,6 +623,12 @@ def employee_view(request, id):
     reports = Employee.objects.filter(reports_to=employee.id).only(
         "id", "first_name", "last_name", "job_title"
     )[:10]
+    access = get_access(request.user)
+    signature_assignment = None
+    if access.can_view_signatures:
+        from apps.signatures.models import EmployeeSignature
+
+        signature_assignment = EmployeeSignature.objects.filter(employee=employee).first()
     return render(
         request,
         "hr/employee_view.html",
@@ -637,7 +643,8 @@ def employee_view(request, id):
             "movements": movements,
             "balances": balances,
             "reports": reports,
-            "can_manage": get_access(request.user).is_hr_admin,
+            "can_manage": access.is_hr_admin,
+            "signature_assignment": signature_assignment,
         },
     )
 

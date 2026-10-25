@@ -746,7 +746,7 @@ def seed_reference_data() -> dict:
         created_modules += int(created)
     created_plans = 0
     for item in PLAN_SEED:
-        _, created = SaasPlan.objects.get_or_create(
+        plan, created = SaasPlan.objects.get_or_create(
             code=item["code"],
             defaults={
                 "name": item["name"],
@@ -761,6 +761,14 @@ def seed_reference_data() -> dict:
             },
         )
         created_plans += int(created)
+        if not created:
+            # New modules must reach plans that already exist in deployed
+            # workspaces; keep any modules an operator added by hand.
+            current = list(plan.included_modules or [])
+            missing = [code for code in item.get("included_modules", []) if code not in current]
+            if missing:
+                plan.included_modules = current + missing
+                plan.save(update_fields=["included_modules"])
     return {"modules": created_modules, "plans": created_plans}
 
 

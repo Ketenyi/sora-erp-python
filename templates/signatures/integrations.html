@@ -1,0 +1,95 @@
+{% extends "signatures/_base.html" %}
+{% load sora_tags %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-plug"></i> Mailbox connections</h1>
+        <p>Publish signatures with least-privilege mailbox settings access. Credentials are encrypted at rest and never shown again.</p>
+    </div>
+    <div class="page-actions">
+        <a href="{% url 'signatures_deployments' %}" class="btn btn-secondary"><i class="fas fa-paper-plane"></i> Deliveries</a>
+        <a href="{% url 'signatures_queue' %}" class="btn btn-secondary"><i class="fas fa-inbox"></i> Queue</a>
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+<div class="sig-grid-2">
+    {% for row in integrations %}
+    <div class="card">
+        <div class="card-header">
+            <span class="sig-provider" style="padding:0; border:0; gap:10px;">
+                <span class="sig-provider-logo"><i class="{% if row.provider == 'google' %}fa-brands fa-google{% else %}fa-brands fa-microsoft{% endif %}"></i></span>
+                <span style="display:block;">
+                    <strong>{{ row.display_name|default:row.get_provider_display }}</strong>
+                    <span style="font-size:11px; color:#94a3b8; display:block;">
+                        {% if row.provider == "google" %}Gmail sendAs settings{% else %}Exchange / Graph mailbox{% endif %}
+                    </span>
+                </span>
+            </span>
+            <span class="badge badge-{% if row.is_connected %}success{% elif row.status == 'error' %}danger{% else %}secondary{% endif %}">{{ row.get_status_display }}</span>
+        </div>
+        <div style="padding: 18px 20px;">
+            <div class="sig-details">
+                <div class="sig-detail-row"><span>Mailbox</span><strong>{{ row.account_email|default:"Not connected" }}</strong></div>
+                <div class="sig-detail-row"><span>Client ID</span><strong>{% if row.client_id %}<span class="mono">{{ row.client_id|truncatechars:22 }}</span>{% else %}Missing{% endif %}</strong></div>
+                <div class="sig-detail-row"><span>Client secret</span><strong>{% if row.has_client_secret %}<span class="badge badge-success">Stored</span>{% else %}<span class="badge badge-warning">Missing</span>{% endif %}</strong></div>
+                <div class="sig-detail-row"><span>Refresh token</span><strong>{% if row.has_refresh_token %}<span class="badge badge-success">Stored</span>{% else %}<span class="badge badge-secondary">None</span>{% endif %}</strong></div>
+                <div class="sig-detail-row"><span>Automatic deploy</span><strong>{% if row.auto_deploy %}On{% else %}Off{% endif %}</strong></div>
+                <div class="sig-detail-row"><span>Last connected</span><strong>{{ row.last_connected_at|date:"M d, Y H:i"|default:"—" }}</strong></div>
+            </div>
+
+            {% if row.last_error %}
+            <div class="alert alert-error" style="margin-top:12px; font-size:11px; line-height:1.6;"><strong>Last error.</strong> {{ row.last_error|truncatechars:240 }}</div>
+            {% endif %}
+
+            <div class="sig-action-row" style="margin-top:16px;">
+                <a href="{% url 'signatures_integration_edit' provider=row.provider %}" class="btn btn-secondary"><i class="fas fa-sliders"></i> Configure</a>
+                {% if row.client_id and row.has_client_secret %}
+                <form method="post" action="{% url 'signatures_integration_connect' provider=row.provider %}">
+                    {% csrf_token %}
+                    <button class="btn btn-primary"><i class="fas fa-link"></i> {% if row.is_connected %}Reconnect{% else %}Connect{% endif %}</button>
+                </form>
+                {% endif %}
+                {% if row.has_refresh_token %}
+                <form method="post" action="{% url 'signatures_integration_test' provider=row.provider %}">
+                    {% csrf_token %}
+                    <button class="btn btn-secondary"><i class="fas fa-stethoscope"></i> Test</button>
+                </form>
+                <form method="post" action="{% url 'signatures_integration_disconnect' provider=row.provider %}">
+                    {% csrf_token %}
+                    <button class="btn btn-secondary" onclick="return confirm('Disconnect this mailbox? Stored tokens will be removed.');"><i class="fas fa-link-slash"></i> Disconnect</button>
+                </form>
+                {% endif %}
+            </div>
+
+            <div class="info" style="margin-top:14px;">
+                {% if row.provider == "google" %}
+                Uses <strong>gmail.settings.basic</strong> to update the Gmail sendAs signature. No message content is read.
+                {% else %}
+                Uses <strong>MailSettings.ReadWrite</strong> for mailbox settings. Microsoft Graph does not expose a portable signature write endpoint, so a signed HTTPS bridge is used where configured.
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% empty %}
+    <div class="card">
+        <div class="empty-state"><i class="fas fa-plug"></i><p>No mailbox providers are available yet.</p></div>
+    </div>
+    {% endfor %}
+</div>
+
+<div class="card">
+    <div class="card-header"><span><i class="fas fa-shield-halved"></i> Credentials &amp; consent</span></div>
+    <div style="padding: 18px 20px;">
+        <div class="sig-grid-3">
+            <div class="sig-readiness-row"><i class="fas fa-lock ready"></i><span><strong>Encrypted secrets.</strong> Client secrets, refresh tokens and bridge secrets are encrypted with the workspace key. The UI only shows whether a secret exists.</span></div>
+            <div class="sig-readiness-row"><i class="fas fa-key ready"></i><span><strong>Least privilege.</strong> Only mailbox settings scopes are requested. Full mail read/write scopes are never needed for signatures.</span></div>
+            <div class="sig-readiness-row"><i class="fas fa-user-shield ready"></i><span><strong>Delegated consent.</strong> OAuth state is stored in the authenticated session and checked on callback. Tokens can be revoked here at any time.</span></div>
+        </div>
+    </div>
+</div>
+{% endblock %}

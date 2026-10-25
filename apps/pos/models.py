@@ -78,6 +78,9 @@ class PosPaymentMethod(TenantScopedModel):
     requires_reference = models.BooleanField(default=False)
     enabled = models.BooleanField(default=True)
     sort_order = models.IntegerField(default=0)
+    account_code = models.CharField(
+        max_length=20, blank=True, default="", db_index=True
+    )
 
     class Meta:
         db_table = "pos_payment_methods"
@@ -120,6 +123,62 @@ class PosSession(TenantScopedModel):
         return self.status == "open"
 
 
+class PosSessionOperator(TenantScopedModel):
+    """A cashier's operator window inside a shared till session."""
+
+    session = models.ForeignKey(
+        PosSession, on_delete=models.PROTECT, related_name="operators"
+    )
+    user_id = models.IntegerField(db_index=True)
+    joined_at = models.DateTimeField(default=timezone.now)
+    last_seen_at = models.DateTimeField(default=timezone.now)
+    left_at = models.DateTimeField(null=True, blank=True)
+    end_reason = models.CharField(max_length=20, blank=True, default="")
+    joined_by = models.IntegerField(null=True)
+    ended_by = models.IntegerField(null=True)
+
+    class Meta:
+        db_table = "pos_session_operators"
+        ordering = ["joined_at", "id"]
+        indexes = [models.Index(fields=["session", "user_id", "left_at"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["session"],
+                condition=models.Q(left_at__isnull=True),
+                name="uniq_pos_active_operator",
+            )
+        ]
+
+    def __str__(self):
+        return f"Operator {self.user_id} on {self.session_id}"
+
+    @property
+    def is_active(self):
+        return self.left_at is None
+
+
+class PosCashierPin(TenantScopedModel):
+    """Hashed POS operator PIN, separate from the account password."""
+
+    user_id = models.IntegerField(db_index=True)
+    pin_hash = models.CharField(max_length=256)
+    failed_attempts = models.PositiveIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+    updated_by = models.IntegerField(null=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "pos_cashier_pins"
+        unique_together = (("tenant", "user_id"),)
+
+    def __str__(self):
+        return f"POS PIN for user {self.user_id}"
+
+    @property
+    def is_locked(self):
+        return bool(self.locked_until and self.locked_until > timezone.now())
+
+
 class PosSale(TenantScopedModel):
     sale_number = models.CharField(max_length=50)
     session = models.ForeignKey(PosSession, on_delete=models.PROTECT, related_name="sales")
@@ -141,6 +200,13 @@ class PosSale(TenantScopedModel):
         db_index=True,
     )
     cashier = models.IntegerField()
+    operator = models.ForeignKey(
+        PosSessionOperator,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="sales",
+    )
     invoice = models.ForeignKey(
         "core.Invoice", null=True, blank=True, on_delete=models.SET_NULL, related_name="pos_sales"
     )
@@ -220,6 +286,13 @@ class PosRefund(TenantScopedModel):
     refund_number = models.CharField(max_length=50)
     sale = models.ForeignKey(PosSale, on_delete=models.PROTECT, related_name="refunds")
     session = models.ForeignKey(PosSession, on_delete=models.PROTECT, related_name="refunds")
+    operator = models.ForeignKey(
+        PosSessionOperator,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="refunds",
+    )
     method = models.CharField(max_length=32)
     reference = models.CharField(max_length=120, blank=True)
     reason = models.CharField(max_length=250, blank=True)
@@ -257,9 +330,39 @@ class PosRefundItem(TenantScopedModel):
         return self.description
 
 
+class PosShiftReport(TenantScopedModel):
+    """Immutable balancing snapshot captured when a till session is closed."""
+
+    session = models.OneToOneField(
+        PosSession, on_delete=models.PROTECT, related_name="shift_report"
+    )
+    opened_at = models.DateTimeField()
+    closed_at = models.DateTimeField()
+    opened_by = models.IntegerField()
+    closed_by = models.IntegerField()
+    opening_float = models.DecimalField(max_digits=15, decimal_places=2, default=ZERO)
+    expected_cash = models.DecimalField(max_digits=15, decimal_places=2, default=ZERO)
+    counted_cash = models.DecimalField(max_digits=15, decimal_places=2, default=ZERO)
+    variance = models.DecimalField(max_digits=15, decimal_places=2, default=ZERO)
+    payload = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "pos_shift_reports"
+        ordering = ["-closed_at", "-id"]
+
+    def __str__(self):
+        return f"Shift report {self.session_id}"
+
+    @property
+    def balanced(self):
+        return money_value(self.variance) == ZERO
+
+
 __all__ = [
     "DEFAULT_PAYMENT_METHODS",
     "PAYMENT_METHODS",
+    "PosCashierPin",
     "PosPayment",
     "PosPaymentMethod",
     "PosRefund",
@@ -267,4 +370,6 @@ __all__ = [
     "PosSale",
     "PosSaleItem",
     "PosSession",
+    "PosSessionOperator",
+    "PosShiftReport",
 ]

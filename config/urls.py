@@ -22,4 +22,6 @@ urlpatterns = [
     path("helpdesk/", include("apps.helpdesk.urls")),
     path("assets/", include("apps.assets.urls")),
     path("pos/", include("apps.pos.urls")),
+    path("signatures/", include("apps.signatures.urls")),
+    path("", include("apps.signatures.public_urls")),
 ]

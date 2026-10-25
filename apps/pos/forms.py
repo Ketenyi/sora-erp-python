@@ -37,6 +37,48 @@ class SessionOpenForm(StyledFormMixin, forms.Form):
     )
 
 
+class OperatorPinForm(StyledFormMixin, forms.Form):
+    user_id = forms.ChoiceField(label="Cashier")
+    pin = forms.CharField(
+        label="POS PIN",
+        min_length=4,
+        max_length=8,
+        widget=forms.PasswordInput(
+            attrs={
+                "inputmode": "numeric",
+                "autocomplete": "new-password",
+                "placeholder": "4–8 digits",
+            }
+        ),
+    )
+    confirm_pin = forms.CharField(
+        label="Confirm PIN",
+        min_length=4,
+        max_length=8,
+        widget=forms.PasswordInput(
+            attrs={
+                "inputmode": "numeric",
+                "autocomplete": "new-password",
+                "placeholder": "Repeat the PIN",
+            }
+        ),
+    )
+
+    def __init__(self, *args, choices=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["user_id"].choices = choices or []
+
+    def clean(self):
+        cleaned = super().clean()
+        pin = cleaned.get("pin") or ""
+        confirm = cleaned.get("confirm_pin") or ""
+        if pin and not pin.isdigit():
+            self.add_error("pin", "Use digits only.")
+        if pin and confirm and pin != confirm:
+            self.add_error("confirm_pin", "The PINs do not match.")
+        return cleaned
+
+
 class SessionCloseForm(StyledFormMixin, forms.Form):
     closing_float = forms.DecimalField(
         max_digits=15,

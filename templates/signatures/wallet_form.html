@@ -1,0 +1,149 @@
+{% extends "signatures/_base.html" %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-wallet"></i> {% if created %}New wallet design{% else %}Edit {{ design.name }}{% endif %}</h1>
+        <p>{% if created %}Define the colours, identity and optional back-of-pass content for one platform.{% else %}{{ design.get_platform_display }} &middot; {{ design.get_style_display }} &middot; created {{ design.created_at|date:"M d, Y" }}.{% endif %}</p>
+    </div>
+    <div class="page-actions">
+        <a href="{% url 'signatures_wallet_designs' %}" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Designs</a>
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+{% if form.non_field_errors %}
+<div class="alert alert-error"><strong>Please fix the following:</strong> {{ form.non_field_errors }}</div>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <div class="detail-layout">
+        <div>
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-circle-info"></i> Identity</span></div>
+                <div style="padding: 20px;">
+                    <div class="form-grid">
+                        {% include "signatures/_field.html" with field=form.name %}
+                        {% include "signatures/_field.html" with field=form.platform %}
+                        {% include "signatures/_field.html" with field=form.style %}
+                        {% include "signatures/_field.html" with field=form.status %}
+                        {% include "signatures/_field.html" with field=form.organization_name %}
+                        {% include "signatures/_field.html" with field=form.logo_text %}
+                        <div class="span-2">{% include "signatures/_field.html" with field=form.description %}</div>
+                    </div>
+                    {% include "signatures/_check.html" with field=form.is_default %}
+                    <div class="info" style="margin-top:4px;">The default design for a platform is picked automatically for new passes. Existing passes keep their assigned design until rebuilt.</div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-palette"></i> Palette</span></div>
+                <div style="padding: 20px;">
+                    <div class="sig-color-grid">
+                        {% include "signatures/_field.html" with field=form.background_color %}
+                        {% include "signatures/_field.html" with field=form.foreground_color %}
+                        {% include "signatures/_field.html" with field=form.label_color %}
+                    </div>
+                    <div class="sig-dark-note" style="margin-top:10px;">
+                        Preview swatches use the saved design. Platform limitations apply: Apple Wallet uses these as the pass background and text colours; Google uses them for the card background, text and labels.
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-code"></i> Extra pass configuration</span></div>
+                <div style="padding: 20px;">
+                    {% include "signatures/_field.html" with field=form.extra_fields %}
+                    <div class="sig-dark-note">
+                        <strong>Optional JSON object.</strong> Supported keys include <code>back_note</code>, <code>privacy_url</code> and <code>labels</code>. Field keys may contain letters, numbers and underscores. Invalid JSON is rejected before saving.
+                    </div>
+                </div>
+            </div>
+
+            <div class="page-actions" style="margin-top: 6px;">
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> {% if created %}Create design{% else %}Save design{% endif %}</button>
+                <a href="{% url 'signatures_wallet_designs' %}" class="btn btn-secondary">Cancel</a>
+            </div>
+        </div>
+
+        <div>
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-image"></i> Logo</span></div>
+                <div style="padding: 20px;">
+                    {% if design.logo %}
+                    <img id="walletLogoPreview" class="sig-thumb" style="width:200px; height:auto; margin-bottom:12px;" src="{% url 'signature_asset' token=design.logo.public_token %}" alt="Current logo">
+                    {% else %}
+                    <img id="walletLogoPreview" class="sig-thumb" style="width:200px; height:auto; margin-bottom:12px; display:none;" alt="Selected logo">
+                    <span class="sig-thumb-empty" id="walletLogoEmpty" style="width:200px; height:90px; margin-bottom:12px;"><i class="fas fa-image"></i></span>
+                    {% endif %}
+                    {% include "signatures/_field.html" with field=form.logo_upload %}
+                    <span class="info">Apple recommends a logo no larger than 160 × 50 points. PNG, JPG, WEBP or GIF up to 3 MB.</span>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-eye"></i> Card preview</span></div>
+                <div style="padding: 20px;">
+                    <div style="border-radius:14px; overflow:hidden; padding:20px; background:{{ design.background_color|default:'#0F172A' }}; color:{{ design.foreground_color|default:'#FFFFFF' }}; border:1px solid rgba(148,163,184,.25);">
+                        <div style="display:flex; justify-content:space-between; gap:12px; align-items:flex-start;">
+                            <div>
+                                <div style="font-size:9px; letter-spacing:1.4px; text-transform:uppercase; opacity:.7;">{{ design.organization_name|default:"Organisation" }}</div>
+                                <div style="font-size:18px; font-weight:700; margin-top:5px;">{% firstof design.logo_text design.name "Wallet pass" %}</div>
+                            </div>
+                            <div style="font-size:11px; color:{{ design.label_color|default:'#FFD700' }}; font-weight:700;">{{ design.get_style_display|default:"Pass" }}</div>
+                        </div>
+                        <div style="margin-top:24px; display:flex; gap:18px; flex-wrap:wrap;">
+                            <div><div style="font-size:9px; text-transform:uppercase; opacity:.65;">{{ design.get_platform_display|default:"Platform" }}</div><div style="font-size:12px; font-weight:600;">{{ design.name|default:"Design" }}</div></div>
+                            <div><div style="font-size:9px; text-transform:uppercase; opacity:.65;">Member</div><div style="font-size:12px; font-weight:600;">Employee name</div></div>
+                        </div>
+                    </div>
+                    <p class="sig-muted" style="margin-top:12px;">Colours and labels update after saving. The employee's photo, name and role are filled at build time.</p>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-circle-check"></i> Platform readiness</span></div>
+                <div style="padding: 6px 20px 16px;">
+                    <div class="sig-wallet-row">
+                        <span class="sig-wallet-icon"><i class="fa-brands fa-apple"></i></span>
+                        <div style="flex:1;"><strong>Apple Wallet</strong><span>{% if wallet.apple %}Credentials ready{% else %}Not configured{% endif %}</span></div>
+                        <span class="badge badge-{% if wallet.apple %}success{% else %}secondary{% endif %}">{% if wallet.apple %}Ready{% else %}Setup{% endif %}</span>
+                    </div>
+                    <div class="sig-wallet-row">
+                        <span class="sig-wallet-icon"><i class="fa-brands fa-google"></i></span>
+                        <div style="flex:1;"><strong>Google Wallet</strong><span>{% if wallet.google %}Credentials ready{% else %}Not configured{% endif %}</span></div>
+                        <span class="badge badge-{% if wallet.google %}success{% else %}secondary{% endif %}">{% if wallet.google %}Ready{% else %}Setup{% endif %}</span>
+                    </div>
+                    {% if can_configure %}
+                    <a href="{% url 'signatures_settings' %}" class="btn btn-secondary" style="width:100%; justify-content:center; margin-top:12px;"><i class="fas fa-key"></i> Manage credentials</a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+{% endblock %}
+
+{% block signature_js %}
+<script>
+(function () {
+    const input = document.getElementById('{{ form.logo_upload.id_for_label }}');
+    const preview = document.getElementById('walletLogoPreview');
+    const empty = document.getElementById('walletLogoEmpty');
+    if (!input || !preview) return;
+    input.addEventListener('change', function () {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        const url = URL.createObjectURL(file);
+        preview.src = url;
+        preview.style.display = '';
+        if (empty) empty.style.display = 'none';
+        preview.onload = function () { URL.revokeObjectURL(url); };
+    });
+})();
+</script>
+{% endblock %}

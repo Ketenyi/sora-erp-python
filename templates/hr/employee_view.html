@@ -10,6 +10,11 @@
     </div>
     <div class="page-actions">
         <a href="/hr/employees" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Employees</a>
+        {% if signature_assignment %}
+        <a href="/signatures/employees/{{ signature_assignment.id }}" class="btn btn-secondary"><i class="fas fa-signature"></i> Signature &amp; card</a>
+        {% else %}
+        <a href="/signatures/employees/new/{{ employee.id }}" class="btn btn-secondary"><i class="fas fa-id-card"></i> Create signature</a>
+        {% endif %}
         {% if can_manage %}
         <a href="/hr/employees/edit/{{ employee.id }}" class="btn btn-primary"><i class="fas fa-pen"></i> Edit profile</a>
         <a href="/hr/leave/balance?employee={{ employee.id }}" class="btn btn-secondary"><i class="fas fa-calendar-alt"></i> Leave balance</a>

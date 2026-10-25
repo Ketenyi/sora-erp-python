@@ -26,6 +26,7 @@ MODULES = (
     "helpdesk",
     "assets",
     "pos",
+    "signatures",
     "settings",
 )
 
@@ -69,6 +70,13 @@ ROLE_MODULE_MAP = {
     "engineer": ("projects", "rep"),
     "project_viewer": ("projects", "viewer"),
     "projects_viewer": ("projects", "viewer"),
+    # Signatures & digital cards
+    "signature_admin": ("signatures", "admin"),
+    "signatures_admin": ("signatures", "admin"),
+    "signature_manager": ("signatures", "admin"),
+    "signatures_manager": ("signatures", "admin"),
+    "signature_viewer": ("signatures", "viewer"),
+    "signatures_viewer": ("signatures", "viewer"),
 }
 
 # Fallbacks for the legacy users.role column. The original app only mapped
@@ -86,12 +94,13 @@ PRIMARY_ROLE_FALLBACKS = {
         "helpdesk": "admin",
         "assets": "admin",
         "pos": "admin",
+        "signatures": "admin",
     },
     "sales": {"sales": "rep", "crm": "rep", "pos": "rep"},
     "accountant": {"accounts": "admin", "purchasing": "viewer", "projects": "viewer"},
     "viewer": {module: "viewer" for module in MODULES},
     "employee": {"hr": "employee", "projects": "rep"},
-    "hr_manager": {"hr": "admin", "projects": "viewer"},
+    "hr_manager": {"hr": "admin", "projects": "viewer", "signatures": "admin"},
 }
 
 IMPLIED_ACTIONS = {
@@ -281,6 +290,10 @@ class Access:
         return self.has_module("pos")
 
     @property
+    def can_view_signatures(self) -> bool:
+        return self.has_module("signatures")
+
+    @property
     def can_view_settings(self) -> bool:
         return self.is_admin or self.has_module("settings")
 
@@ -402,6 +415,14 @@ class Access:
             self.is_admin
             or self.module_roles.get("pos") == "admin"
             or self.has_grant_role("pos", GRANT_WRITE_ROLES)
+        )
+
+    @property
+    def is_signatures_admin(self) -> bool:
+        return (
+            self.is_admin
+            or self.module_roles.get("signatures") == "admin"
+            or self.has_grant_role("signatures", GRANT_WRITE_ROLES)
         )
 
 

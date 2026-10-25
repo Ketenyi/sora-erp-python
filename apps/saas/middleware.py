@@ -42,6 +42,10 @@ PUBLIC_PREFIXES = (
     "/cloud/",
     "/onboard-device",
     "/api/assets/agent/",
+    "/p/",
+    "/s/b/",
+    "/signature-assets/",
+    "/wallet/",
 )
 
 LOCK_EXEMPT_PREFIXES = (
@@ -187,7 +191,7 @@ class TenantMiddleware:
                     request.tenant = custom.tenant
                     with tenant_context(custom.tenant), _tenant_timezone(custom.tenant):
                         return self.get_response(request)
-                if path in public_paths:
+                if path in public_paths or _is_public(path):
                     return self.get_response(request)
                 return self._no_access(request, custom)
             request.session["sora_tenant_id"] = custom.tenant_id

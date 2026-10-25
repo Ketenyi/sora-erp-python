@@ -1,0 +1,8 @@
+<div class="form-group">
+    <label class="sig-switch" for="{{ field.id_for_label }}">
+        {{ field }}
+        <span>{{ field.label }}</span>
+    </label>
+    {% if field.help_text %}<span class="info">{{ field.help_text }}</span>{% endif %}
+    {{ field.errors }}
+</div>

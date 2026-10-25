@@ -1,0 +1,298 @@
+{% extends "signatures/_base.html" %}
+{% load humanize sora_tags %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-id-card"></i> {{ assignment.resolved_display_name }}</h1>
+        <p>{{ assignment.employee.employee_code }} &middot; {{ assignment.resolved_job_title|default:"Team member" }}{% if assignment.employee.department_id %} &middot; {{ assignment.employee.department.department_name|default:"" }}{% endif %}</p>
+    </div>
+    <div class="page-actions">
+        <a href="{% url 'signatures_employees' %}" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> People</a>
+        {% if sig_edit.employees %}<a href="{% url 'signatures_employee_edit' pk=assignment.pk %}" class="btn btn-primary"><i class="fas fa-pen"></i> Edit</a>{% endif %}
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+<div class="sig-hero" style="padding: 20px 24px;">
+    <div style="display:flex; gap:16px; align-items:center; flex-wrap:wrap; position:relative; z-index:1;">
+        {% if assignment.avatar %}
+        <img class="sig-avatar sig-avatar-lg" style="object-fit:cover; border:2px solid rgba(255,255,255,.35);" src="{% url 'signature_asset' token=assignment.avatar.public_token %}" alt="">
+        {% else %}
+        <span class="sig-avatar sig-avatar-lg">{{ assignment.initials }}</span>
+        {% endif %}
+        <div>
+            <div class="sig-eyebrow">Digital identity</div>
+            <h2 style="margin-top:4px;">{{ assignment.resolved_display_name }}</h2>
+            <p style="margin-top:2px;">{{ assignment.resolved_email|default:"No email on file" }}{% if assignment.resolved_phone %} &middot; {{ assignment.resolved_phone }}{% endif %}</p>
+            <div class="sig-action-row" style="margin-top:10px;">
+                <span class="badge badge-{% if assignment.signature_status == 'active' %}success{% elif assignment.signature_status == 'draft' %}warning{% else %}secondary{% endif %}">{{ assignment.get_signature_status_display }}</span>
+                <span class="badge badge-{{ assignment.sync_state|status_class }}">{{ assignment.get_sync_state_display }}</span>
+                <span class="badge badge-{% if assignment.card_is_live %}info{% else %}secondary{% endif %}">{% if assignment.card_is_live %}Card live{% else %}Card offline{% endif %}</span>
+            </div>
+        </div>
+    </div>
+    <div class="sig-hero-side">
+        <div class="sig-hero-chip"><span><i class="fas fa-layer-group"></i> Template</span><strong>{% if assignment.template %}{{ assignment.template.name }} v{{ assignment.template.version }}{% else %}Workspace default{% endif %}</strong></div>
+        <div class="sig-hero-chip"><span><i class="fas fa-paper-plane"></i> Last delivery</span><strong>{% if assignment.last_deployed_at %}{{ assignment.last_deployed_at|date:"M d, H:i" }}{% else %}Never{% endif %}</strong></div>
+    </div>
+</div>
+
+<div class="detail-layout">
+    <div>
+        <div class="card">
+            <div class="card-header">
+                <span><i class="fas fa-signature"></i> Mailbox signature</span>
+                {% if assignment.template %}<a href="{% url 'signatures_template_edit' pk=assignment.template.pk %}" class="btn btn-sm btn-secondary">Edit template</a>{% else %}<a href="{% url 'signatures_templates' %}" class="btn btn-sm btn-secondary">Choose a template</a>{% endif %}
+            </div>
+            {% if preview_error %}
+            <div style="padding: 18px;"><div class="alert alert-error"><strong>Signature preview unavailable.</strong> {{ preview_error }}</div></div>
+            {% else %}
+            <div class="sig-preview-canvas">{{ rendered.html|safe }}</div>
+            <div class="sig-preview-meta">
+                <span>{% if rendered.banner %}Campaign: {{ rendered.banner.name }}{% else %}No campaign banner selected{% endif %}</span>
+                <span>Template revision {{ rendered.template_version }}</span>
+            </div>
+            {% endif %}
+            {% if rendered.text %}
+            <details style="padding: 0 18px 16px;">
+                <summary class="sig-muted" style="cursor:pointer; font-size:11px;">Plain-text fallback</summary>
+                <pre class="sig-code" style="white-space:pre-wrap; background:#f8fafc; padding:12px; border-radius:8px; margin-top:10px;">{{ rendered.text }}</pre>
+            </details>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <span><i class="fas fa-mobile-screen"></i> Public digital card</span>
+                {% if assignment.card_is_live %}<span class="badge badge-success">Live</span>{% else %}<span class="badge badge-secondary">Offline</span>{% endif %}
+            </div>
+            <div style="padding: 18px 20px;">
+                {% if assignment.card_is_live %}
+                <div class="sig-qr-card">
+                    {% if qr_data %}
+                    <img src="{{ qr_data }}" alt="Rotating QR code for {{ assignment.resolved_display_name }}" width="132" height="132">
+                    {% else %}
+                    <span class="sig-thumb-empty" style="width:132px; height:132px;"><i class="fas fa-qrcode"></i></span>
+                    {% endif %}
+                    <div style="flex:1; min-width:230px;">
+                        <div class="sig-link-box" style="margin-bottom: 10px;">
+                            <code>{% if public_url %}{{ public_url }}{% else %}{% url 'public_card' token=assignment.public_token %}{% endif %}</code>
+                            <button type="button" class="sig-copy-btn" data-copy="{% if public_url %}{{ public_url }}{% else %}{{ request.scheme }}://{{ request.get_host }}{% url 'public_card' token=assignment.public_token %}{% endif %}"><i class="fas fa-copy"></i> Copy</button>
+                        </div>
+                        <div class="sig-action-row">
+                            <a href="{% url 'public_card' token=assignment.public_token %}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary"><i class="fas fa-arrow-up-right-from-square"></i> Open card</a>
+                            <a href="{% url 'signatures_employee_qr' pk=assignment.pk %}" class="btn btn-sm btn-secondary"><i class="fas fa-qrcode"></i> QR file</a>
+                            <a href="{% url 'signatures_employee_vcard' pk=assignment.pk %}" class="btn btn-sm btn-secondary"><i class="fas fa-address-card"></i> vCard</a>
+                        </div>
+                        <p class="sig-muted" style="margin-top:10px;">The QR rotates every 24 hours. Contact details are never present in the page source.</p>
+                    </div>
+                </div>
+                <div class="sig-stats-inline" style="margin-top:18px;">
+                    <div class="sig-stat-mini"><strong>{{ events.view|default:0|intcomma }}</strong><span>Views</span></div>
+                    <div class="sig-stat-mini"><strong>{{ events.reveal|default:0|intcomma }}</strong><span>Reveals</span></div>
+                    <div class="sig-stat-mini"><strong>{{ events.download|default:0|intcomma }}</strong><span>vCards</span></div>
+                    <div class="sig-stat-mini"><strong>{{ events.wallet|default:0|intcomma }}</strong><span>Wallet</span></div>
+                    <div class="sig-stat-mini"><strong>{{ events.stale_qr|default:0|intcomma }}</strong><span>Stale QR</span></div>
+                    <div class="sig-stat-mini"><strong>{{ events.bot_blocked|default:0|intcomma }}</strong><span>Blocked</span></div>
+                </div>
+                <div class="info" style="margin-top:10px;">Activity covers the last 90 days and is aggregated from privacy-safe telemetry.</div>
+                {% else %}
+                <div class="alert alert-warning" style="margin:0;">
+                    The public card is offline. Publish it from the signature form, and make sure the employee is active and not terminated or resigned.
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <span><i class="fas fa-wallet"></i> Wallet passes</span>
+                <a href="{% url 'signatures_wallet_designs' %}" class="btn btn-sm btn-secondary">Designs</a>
+            </div>
+            <div style="padding: 6px 20px 16px;">
+                <div class="sig-wallet-row">
+                    <span class="sig-wallet-icon"><i class="fa-brands fa-apple"></i></span>
+                    <div style="flex:1;">
+                        <strong>Apple Wallet</strong>
+                        <span>{% if wallet.apple %}Signed .pkpass with the workspace certificate{% else %}Credentials are not configured{% endif %}</span>
+                    </div>
+                    {% if wallet.apple and wallet_links.apple %}
+                    <a href="{{ wallet_links.apple }}" class="btn btn-sm btn-secondary"><i class="fas fa-download"></i> Download</a>
+                    {% elif wallet.apple %}
+                    <span class="badge badge-warning">Card offline</span>
+                    {% else %}
+                    <span class="badge badge-secondary">Setup</span>
+                    {% endif %}
+                </div>
+                <div class="sig-wallet-row">
+                    <span class="sig-wallet-icon"><i class="fa-brands fa-google"></i></span>
+                    <div style="flex:1;">
+                        <strong>Google Wallet</strong>
+                        <span>{% if wallet.google %}Save link signed by the workspace service account{% else %}Credentials are not configured{% endif %}</span>
+                    </div>
+                    {% if wallet.google and wallet_links.google %}
+                    <a href="{{ wallet_links.google }}" class="btn btn-sm btn-secondary"><i class="fas fa-download"></i> Save link</a>
+                    {% elif wallet.google %}
+                    <span class="badge badge-warning">Card offline</span>
+                    {% else %}
+                    <span class="badge badge-secondary">Setup</span>
+                    {% endif %}
+                </div>
+                {% if not wallet.apple and not wallet.google and can_configure %}
+                <div class="sig-action-row" style="margin-top:12px;"><a href="{% url 'signatures_settings' %}" class="btn btn-sm btn-secondary"><i class="fas fa-key"></i> Configure wallet credentials</a></div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <span><i class="fas fa-clock-rotate-left"></i> Delivery history</span>
+                <a href="{% url 'signatures_deployments' %}?q={{ assignment.employee.employee_code }}" class="btn btn-sm btn-secondary">Full log</a>
+            </div>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead><tr><th>When</th><th>Provider</th><th>Action</th><th>Status</th><th>Revision</th><th class="text-right">Duration</th><th>Message</th></tr></thead>
+                    <tbody>
+                        {% for row in deployments %}
+                        <tr>
+                            <td class="sig-muted">{{ row.created_at|date:"M d, H:i" }}</td>
+                            <td>{% if row.provider == "google" %}Google{% elif row.provider == "microsoft" %}Microsoft{% else %}Manual{% endif %}</td>
+                            <td>{{ row.action|capfirst }}</td>
+                            <td><span class="badge badge-{{ row.status|status_class }}">{{ row.get_status_display }}</span></td>
+                            <td class="mono">v{{ row.template_version|default:"—" }}</td>
+                            <td class="text-right mono">{{ row.duration_ms }} ms</td>
+                            <td class="sig-muted" style="max-width:260px; white-space:normal;">{{ row.message|truncatechars:120|default:"—" }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="7"><div class="empty-state" style="padding:24px 0;"><i class="fas fa-paper-plane"></i><p>No delivery attempts recorded yet.</p></div></td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-inbox"></i> Recent queue activity</span><a href="{% url 'signatures_queue' %}" class="btn btn-sm btn-secondary">Queue</a></div>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead><tr><th>Created</th><th>Trigger</th><th>Status</th><th class="text-right">Attempts</th><th>Available</th><th>Last error</th>{% if sig_edit.deployments %}<th></th>{% endif %}</tr></thead>
+                    <tbody>
+                        {% for task in tasks %}
+                        <tr>
+                            <td class="sig-muted">{{ task.created_at|date:"M d, H:i" }}</td>
+                            <td>{{ task.get_trigger_display }}{% if task.reason %}<div class="sig-muted" style="font-size:11px;">{{ task.reason|truncatechars:50 }}</div>{% endif %}</td>
+                            <td><span class="badge badge-{{ task.status|status_class }}">{{ task.get_status_display }}</span></td>
+                            <td class="text-right mono">{{ task.attempts }}</td>
+                            <td class="sig-muted">{{ task.available_at|date:"M d, H:i" }}</td>
+                            <td class="sig-muted" style="max-width:240px; white-space:normal;">{{ task.last_error|truncatechars:100|default:"—" }}</td>
+                            {% if sig_edit.deployments %}
+                            <td>
+                                <div class="table-actions">
+                                    {% if task.status != "done" and task.status != "skipped" %}
+                                    <form method="post" action="{% url 'signatures_queue_retry' pk=task.pk %}">{% csrf_token %}<button class="btn btn-sm btn-secondary" title="Retry task"><i class="fas fa-rotate"></i></button></form>
+                                    <form method="post" action="{% url 'signatures_queue_skip' pk=task.pk %}">{% csrf_token %}<button class="btn btn-sm btn-secondary" title="Skip task"><i class="fas fa-forward"></i></button></form>
+                                    {% endif %}
+                                </div>
+                            </td>
+                            {% endif %}
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="{% if sig_edit.deployments %}7{% else %}6{% endif %}"><div class="empty-state" style="padding:24px 0;"><i class="fas fa-inbox"></i><p>Nothing in the queue for this person.</p></div></td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div>
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-address-book"></i> Contact record</span></div>
+            <div style="padding: 12px 20px 18px;">
+                <div class="sig-details">
+                    <div class="sig-detail-row"><span>Email</span><strong>{% if assignment.resolved_email %}<a href="mailto:{{ assignment.resolved_email }}">{{ assignment.resolved_email }}</a>{% else %}—{% endif %}</strong></div>
+                    <div class="sig-detail-row"><span>Phone</span><strong>{% if assignment.resolved_phone %}<a href="tel:{{ assignment.resolved_phone }}">{{ assignment.resolved_phone }}</a>{% else %}—{% endif %}</strong></div>
+                    <div class="sig-detail-row"><span>Website</span><strong>{% if assignment.website %}<a href="{{ assignment.website }}" target="_blank" rel="noopener noreferrer">{{ assignment.website|truncatechars:30 }}</a>{% else %}—{% endif %}</strong></div>
+                    <div class="sig-detail-row"><span>Calendar</span><strong>{% if assignment.calendar_url %}<a href="{{ assignment.calendar_url }}" target="_blank" rel="noopener noreferrer">Open</a>{% else %}—{% endif %}</strong></div>
+                    <div class="sig-detail-row"><span>Pronouns</span><strong>{{ assignment.pronouns|default:"—" }}</strong></div>
+                    <div class="sig-detail-row"><span>Tagline</span><strong style="max-width:230px;">{{ assignment.tagline|default:"—" }}</strong></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-sliders"></i> Publishing setup</span></div>
+            <div style="padding: 12px 20px 18px;">
+                <div class="sig-details">
+                    <div class="sig-detail-row"><span>Template</span><strong>{% if assignment.template %}{{ assignment.template.name }}{% else %}Workspace default{% endif %}</strong></div>
+                    <div class="sig-detail-row"><span>Campaign</span><strong>{% if assignment.banner %}{{ assignment.banner.name }}{% else %}Rotating live{% endif %}</strong></div>
+                    <div class="sig-detail-row"><span>Card</span><strong>{% if assignment.public_enabled %}Published{% else %}Hidden{% endif %}</strong></div>
+                    <div class="sig-detail-row"><span>Reveal</span><strong>{{ assignment.get_reveal_mode_display }}</strong></div>
+                    <div class="sig-detail-row"><span>Revision</span><strong>{{ assignment.sync_revision }}</strong></div>
+                    <div class="sig-detail-row"><span>Created</span><strong>{{ assignment.created_at|date:"M d, Y" }}</strong></div>
+                </div>
+                {% if assignment.card_headline or assignment.card_bio %}
+                <div style="margin-top:14px; padding-top:12px; border-top:1px dashed #eef2f6;">
+                    {% if assignment.card_headline %}<strong style="font-size:12px; display:block;">{{ assignment.card_headline }}</strong>{% endif %}
+                    {% if assignment.card_bio %}<p class="sig-muted" style="margin-top:6px; line-height:1.6;">{{ assignment.card_bio|linebreaksbr }}</p>{% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if sig_edit.employees %}
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-paper-plane"></i> Delivery</span></div>
+            <div style="padding: 18px 20px;">
+                {% if providers %}
+                <form method="post" action="{% url 'signatures_employee_deploy' pk=assignment.pk %}" style="margin-bottom:10px;">
+                    {% csrf_token %}
+                    <div class="form-group">
+                        <label for="deployProvider">Mailbox</label>
+                        <select name="provider" id="deployProvider" class="form-control">
+                            <option value="">Automatic</option>
+                            {% for row in providers %}<option value="{{ row.provider }}">{{ row.get_provider_display }}{% if row.account_email %} · {{ row.account_email }}{% endif %}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <button class="btn btn-primary" style="width:100%; justify-content:center;"><i class="fas fa-paper-plane"></i> Deploy signature</button>
+                </form>
+                {% else %}
+                <div class="alert alert-info" style="margin-bottom:10px;">No mailbox is connected. Delivery produces a manual hand-off you can copy into the mailbox.</div>
+                {% endif %}
+                <div class="sig-side-actions">
+                    <form method="post" action="{% url 'signatures_employee_queue' pk=assignment.pk %}">{% csrf_token %}<button class="btn btn-secondary"><i class="fas fa-inbox"></i> Add to queue</button></form>
+                    <form method="post" action="{% url 'signatures_employee_manual' pk=assignment.pk %}">{% csrf_token %}<button class="btn btn-secondary"><i class="fas fa-hand"></i> Mark installed manually</button></form>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if sig_edit.employees %}
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-shield-halved"></i> Access &amp; lifecycle</span></div>
+            <div style="padding: 18px 20px;">
+                <div class="sig-side-actions">
+                    <form method="post" action="{% url 'signatures_employee_toggle' pk=assignment.pk %}">
+                        {% csrf_token %}
+                        {% if assignment.signature_status == "disabled" %}
+                        <button class="btn btn-secondary"><i class="fas fa-circle-play"></i> Reactivate signature</button>
+                        {% else %}
+                        <button class="btn btn-secondary" onclick="return confirm('Disable this signature and take the public card offline?');"><i class="fas fa-circle-pause"></i> Disable signature &amp; card</button>
+                        {% endif %}
+                    </form>
+                    <form method="post" action="{% url 'signatures_employee_rotate' pk=assignment.pk %}">
+                        {% csrf_token %}
+                        <button class="btn btn-secondary" onclick="return confirm('Rotate the public link? The current link and QR code will stop working immediately.');"><i class="fas fa-rotate"></i> Rotate public link</button>
+                    </form>
+                </div>
+                <p class="sig-muted" style="margin-top:12px; line-height:1.6;">Rotating revokes the existing public token. Printed QR codes that use the old link will stop resolving.</p>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

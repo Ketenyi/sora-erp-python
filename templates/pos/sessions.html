@@ -61,12 +61,18 @@
                 <tr>
                     <td class="mono"><a href="/pos/sessions/{{ session.id }}"><strong>{{ session.session_number }}</strong></a></td>
                     <td>{{ session.terminal_name }}</td>
-                    <td>{{ session.opener_name }}</td>
+                    <td>
+                        {{ session.opener_name }}
+                        <div class="text-muted" style="font-size:11px;">Cashier: {% if session.active_operator_name %}{{ session.active_operator_name }}{% else %}locked{% endif %}</div>
+                    </td>
                     <td>{{ session.opened_at|date:"M d, Y H:i" }}</td>
                     <td class="text-right">{{ session.summary.count }}</td>
                     <td class="text-right money">{{ currency_symbol }} {{ session.summary.gross|floatformat:2|intcomma }}</td>
                     <td class="text-right money">{{ currency_symbol }} {{ session.summary.expected_cash|floatformat:2|intcomma }}</td>
-                    <td><a href="/pos/sessions/{{ session.id }}" class="btn btn-sm btn-primary"><i class="fas fa-calculator"></i> Cash-up</a></td>
+                    <td style="white-space:nowrap;">
+                        <a href="/pos/sessions/{{ session.id }}" class="btn btn-sm btn-primary"><i class="fas fa-calculator"></i> Cash-up</a>
+                        <a href="/pos/sessions/{{ session.id }}/report" class="btn btn-sm btn-secondary" title="Shift report"><i class="fas fa-file-invoice"></i></a>
+                    </td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -92,6 +98,7 @@
                             <th class="text-right">Counted</th>
                             <th class="text-right">Variance</th>
                             <th>Status</th>
+                            <th></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -124,9 +131,10 @@
                                 {% endif %}
                             </td>
                             <td><span class="badge badge-{{ session.status|status_class }}">{{ session.get_status_display }}</span></td>
+                            <td><a href="/pos/sessions/{{ session.id }}/report" class="btn btn-sm btn-secondary" title="Shift report"><i class="fas fa-file-invoice"></i></a></td>
                         </tr>
                         {% empty %}
-                        <tr><td colspan="9"><div class="empty-state"><i class="fas fa-cash-register"></i><p>No till sessions yet.</p></div></td></tr>
+                        <tr><td colspan="10"><div class="empty-state"><i class="fas fa-cash-register"></i><p>No till sessions yet.</p></div></td></tr>
                         {% endfor %}
                     </tbody>
                 </table>

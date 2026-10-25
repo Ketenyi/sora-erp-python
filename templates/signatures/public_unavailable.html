@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+    <meta name="referrer" content="no-referrer">
+    <meta name="color-scheme" content="dark light">
+    <title>{{ page_title }}</title>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        html, body { min-height: 100%; }
+        body {
+            margin: 0;
+            padding: 22px 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            color: #e2e8f0;
+            background:
+                radial-gradient(90% 70% at 15% 0%, rgba(255, 215, 0, 0.12) 0%, transparent 58%),
+                radial-gradient(80% 60% at 100% 100%, rgba(56, 189, 248, 0.10) 0%, transparent 55%),
+                #0b1220;
+            -webkit-font-smoothing: antialiased;
+        }
+        .shell {
+            width: 100%;
+            max-width: 420px;
+            padding: 32px 28px 26px;
+            border-radius: 22px;
+            border: 1px solid rgba(148, 163, 184, 0.24);
+            background: rgba(15, 23, 42, 0.86);
+            box-shadow: 0 26px 70px rgba(2, 6, 23, 0.45);
+            text-align: center;
+        }
+        .mark {
+            width: 52px;
+            height: 52px;
+            margin: 0 auto 18px;
+            display: grid;
+            place-items: center;
+            border-radius: 16px;
+            border: 1px solid rgba(255, 215, 0, 0.35);
+            background: rgba(255, 215, 0, 0.10);
+            color: #ffd700;
+        }
+        h1 {
+            margin: 0;
+            font-size: 20px;
+            line-height: 1.25;
+            font-weight: 650;
+            letter-spacing: -0.3px;
+            color: #f8fafc;
+        }
+        p {
+            margin: 12px auto 0;
+            max-width: 34ch;
+            font-size: 12.5px;
+            line-height: 1.7;
+            color: #94a3b8;
+        }
+        .note {
+            margin-top: 20px;
+            padding-top: 16px;
+            border-top: 1px dashed rgba(148, 163, 184, 0.22);
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.9px;
+            text-transform: uppercase;
+            color: #64748b;
+        }
+    </style>
+</head>
+<body>
+    <main class="shell">
+        <div class="mark" aria-hidden="true">
+            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>
+        </div>
+        <h1>Digital card unavailable</h1>
+        <p>This card is private, has been rotated, or is not currently published. Ask the person who shared it for a fresh link or QR code.</p>
+        <p>To protect contact details, we never confirm whether an address or card ever existed.</p>
+        <div class="note">Private by design &middot; {% now "Y" %}</div>
+    </main>
+</body>
+</html>

@@ -114,6 +114,18 @@ MODULE_SEED = [
         "monthly_price": "30.00",
         "sort_order": 90,
     },
+    {
+        "code": "SORA_SIGNATURES",
+        "name": "Signatures",
+        "brand_name": "SORA Signatures",
+        "description": "Email signatures, privacy-first digital cards, rotating QR codes and Apple and Google Wallet passes.",
+        "icon": "signature",
+        "nav_key": "signatures",
+        "landing_route": "/signatures/",
+        "route_prefixes": ["/signatures"],
+        "monthly_price": "25.00",
+        "sort_order": 100,
+    },
 ]
 
 PLAN_SEED = [
@@ -178,6 +190,7 @@ PLAN_SEED = [
             "SORA_HELPDESK_SLA",
             "SORA_ASSET_MANAGEMENT",
             "SORA_POS",
+            "SORA_SIGNATURES",
         ],
         "features": [
             "Unlimited users",

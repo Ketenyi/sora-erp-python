@@ -258,6 +258,21 @@ def _pos_menu(access):
         _item("POS Dashboard", "chart-line", "/pos/dashboard", "dashboard"),
         _item("Sales History", "receipt", "/pos/sales", "sales"),
         _item("Sessions & Cash-up", "cash-register", "/pos/sessions", "sessions"),
+        _item("Cashier PINs", "user-gear", "/pos/operators", "operators"),
+    ]
+
+
+def _signatures_menu(access):
+    return [
+        _item("Overview", "signature", "/signatures/", "dashboard"),
+        _item("People & Cards", "id-card", "/signatures/employees", "employees"),
+        _item("Signature Templates", "file-lines", "/signatures/templates", "templates"),
+        _item("Campaign Banners", "bullhorn", "/signatures/banners", "banners"),
+        _item("Deliveries", "paper-plane", "/signatures/deployments", "deployments"),
+        _item("Delivery Queue", "list-check", "/signatures/queue", "deployments"),
+        _item("Mailbox Connections", "envelope-open-text", "/signatures/integrations", "integrations", action="manage"),
+        _item("Wallet Designs", "wallet", "/signatures/wallet", "wallet"),
+        _item("Signature Settings", "sliders", "/signatures/settings", "settings", action="manage"),
     ]
 
 
@@ -265,9 +280,7 @@ def _visible_items(access, default_module, items):
     visible = []
     for item in items:
         module = item.get("module", default_module)
-        if access.has_grant(module) and not access.can(
-            module, item.get("action", "view"), item.get("submodule")
-        ):
+        if not access.can(module, item.get("action", "view"), item.get("submodule")):
             continue
         visible.append(item)
     return visible
@@ -287,6 +300,7 @@ def build_menu(access, enabled_codes=None, is_tenant_admin=False, is_platform_ad
         "helpdesk": "SORA_HELPDESK_SLA",
         "assets": "SORA_ASSET_MANAGEMENT",
         "pos": "SORA_POS",
+        "signatures": "SORA_SIGNATURES",
     }
 
     def licensed(key):
@@ -390,6 +404,16 @@ def build_menu(access, enabled_codes=None, is_tenant_admin=False, is_platform_ad
             menu["pos"] = {
                 "name": "Point of Sale",
                 "icon": "cash-register",
+                "type": "dropdown",
+                "items": items,
+            }
+
+    if access.can_view_signatures and licensed("signatures"):
+        items = _visible_items(access, "signatures", _signatures_menu(access))
+        if items:
+            menu["signatures"] = {
+                "name": "Signatures & Cards",
+                "icon": "signature",
                 "type": "dropdown",
                 "items": items,
             }

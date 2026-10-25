@@ -1,0 +1,115 @@
+{% extends "signatures/_base.html" %}
+{% load humanize sora_tags %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-inbox"></i> Delivery queue</h1>
+        <p>Outbox tasks created by HR changes, template revisions, campaigns and manual refreshes.</p>
+    </div>
+    <div class="page-actions">
+        {% if sig_edit.deployments %}
+        <form method="post" action="{% url 'signatures_queue_process' %}" style="display:flex; gap:8px; align-items:center;">
+            {% csrf_token %}
+            <select name="limit" class="form-control" style="width:auto;" aria-label="Tasks to process">
+                <option value="10">10 tasks</option>
+                <option value="20" selected>20 tasks</option>
+                <option value="50">50 tasks</option>
+            </select>
+            <button class="btn btn-primary"><i class="fas fa-play"></i> Process queue</button>
+        </form>
+        {% endif %}
+        <a href="{% url 'signatures_deployments' %}" class="btn btn-secondary"><i class="fas fa-paper-plane"></i> Delivery log</a>
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+{% if not has_connected_mailbox %}
+<div class="alert alert-warning">
+    <strong>No mailbox is connected.</strong> Queue tasks can still be processed, but they will be recorded as manual hand-offs. Connect Microsoft 365 or Google Workspace to publish automatically.
+    {% if can_configure %}<a href="{% url 'signatures_integrations' %}" style="font-weight:600;">Open mailbox connections</a>{% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-header">
+        <div class="sig-filter-tabs">
+            <a href="{% url 'signatures_queue' %}" class="{% if not status %}active{% endif %}">Active</a>
+            <a href="{% url 'signatures_queue' %}?status=pending" class="{% if status == 'pending' %}active{% endif %}">Pending</a>
+            <a href="{% url 'signatures_queue' %}?status=processing" class="{% if status == 'processing' %}active{% endif %}">Processing</a>
+            <a href="{% url 'signatures_queue' %}?status=failed" class="{% if status == 'failed' %}active{% endif %}">Failed</a>
+            <a href="{% url 'signatures_queue' %}?status=done" class="{% if status == 'done' %}active{% endif %}">Done</a>
+            <a href="{% url 'signatures_queue' %}?status=skipped" class="{% if status == 'skipped' %}active{% endif %}">Skipped</a>
+        </div>
+        <span class="sig-muted">Active shows pending, processing and failed tasks.</span>
+    </div>
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Person</th>
+                    <th>Trigger</th>
+                    <th>Status</th>
+                    <th class="text-right">Attempts</th>
+                    <th>Created</th>
+                    <th>Available</th>
+                    <th>Last error</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for task in page_obj %}
+                <tr>
+                    <td>
+                        <a href="{% url 'signatures_employee' pk=task.assignment.pk %}"><strong>{{ task.assignment.resolved_display_name }}</strong></a>
+                        <div class="sig-muted" style="font-size:11px;">{{ task.assignment.employee.employee_code }}</div>
+                    </td>
+                    <td>{{ task.get_trigger_display }}{% if task.reason %}<div class="sig-muted" style="font-size:11px;">{{ task.reason }}</div>{% endif %}</td>
+                    <td><span class="badge badge-{{ task.status|status_class }}">{{ task.get_status_display }}</span></td>
+                    <td class="text-right mono">{{ task.attempts }}</td>
+                    <td class="sig-muted sig-nowrap">{{ task.created_at|date:"M d, H:i" }}</td>
+                    <td class="sig-muted sig-nowrap">{{ task.available_at|date:"M d, H:i" }}</td>
+                    <td class="sig-muted" style="max-width:280px; white-space:normal;">{{ task.last_error|default:"—"|truncatechars:140 }}</td>
+                    <td>
+                        {% if sig_edit.deployments %}
+                        <div class="table-actions">
+                            {% if task.status != "done" and task.status != "skipped" %}
+                            <form method="post" action="{% url 'signatures_queue_retry' pk=task.pk %}">{% csrf_token %}<button class="btn btn-sm btn-secondary" title="Retry now"><i class="fas fa-rotate"></i></button></form>
+                            <form method="post" action="{% url 'signatures_queue_skip' pk=task.pk %}">{% csrf_token %}<button class="btn btn-sm btn-secondary" title="Skip task" onclick="return confirm('Skip this delivery task?');"><i class="fas fa-forward"></i></button></form>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="8"><div class="empty-state"><i class="fas fa-circle-check"></i><p>Nothing waiting in this queue.</p></div></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "partials/pagination.html" %}
+</div>
+
+<div class="card">
+    <div class="card-header"><span><i class="fas fa-gears"></i> Processing model</span></div>
+    <div style="padding: 18px 20px;">
+        <div class="sig-grid-3">
+            <div class="sig-provider">
+                <span class="sig-provider-logo"><i class="fas fa-user-clock"></i></span>
+                <div><strong>Created automatically</strong><span>Employee contact changes, template revisions and campaign updates all enqueue the affected signatures.</span></div>
+            </div>
+            <div class="sig-provider">
+                <span class="sig-provider-logo"><i class="fas fa-rotate"></i></span>
+                <div><strong>Safe retries</strong><span>Retry resets attempts and availability. Tasks keep their audit trail, so failures are visible.</span></div>
+            </div>
+            <div class="sig-provider">
+                <span class="sig-provider-logo"><i class="fas fa-terminal"></i></span>
+                <div><strong>Also schedulable</strong><span>The same processor runs from the <code>sync_signatures</code> management command on a cron or worker.</span></div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

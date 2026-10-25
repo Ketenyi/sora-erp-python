@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import csv
 import io
 import json
 from datetime import date, timedelta
@@ -11,28 +12,53 @@ from decimal import Decimal, InvalidOperation
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import F, Q, Sum
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
 from apps.core.models import Client, EtimsSubmission, Product, ProductCategory, User
 from apps.core.permissions import get_access, module_access_required
-from apps.core.services import next_sequence
+from apps.core.security import client_ip
 from apps.core.ui import paginate
-from apps.pos.forms import RefundForm, SessionCloseForm, SessionOpenForm, VoidSaleForm
-from apps.pos.models import PosPayment, PosRefund, PosSale, PosSaleItem, PosSession
+from apps.pos.forms import (
+    OperatorPinForm,
+    RefundForm,
+    SessionCloseForm,
+    SessionOpenForm,
+    VoidSaleForm,
+)
+from apps.pos.models import (
+    PosCashierPin,
+    PosPayment,
+    PosRefund,
+    PosSale,
+    PosSaleItem,
+    PosSession,
+    PosSessionOperator,
+    PosShiftReport,
+)
 from apps.pos.services import (
     PosError,
+    active_operator,
+    clear_cashier_pin,
+    close_session,
     create_refund,
     create_sale,
+    lock_terminal,
+    lookup_product,
     method_labels,
-    method_map,
     money,
+    open_session,
+    operator_breakdown,
+    operator_users,
     payment_methods,
     pos_policy,
     refundable_items,
     session_summary,
+    set_cashier_pin,
+    start_operator,
     submitted_etims_for_sale,
+    touch_operator,
     void_sale,
 )
 
@@ -67,10 +93,18 @@ def _method_rows(*, enabled_only=False):
 
 def _decorate_sales(rows):
     rows = list(rows)
-    names = _user_names({row.cashier for row in rows})
+    names = _user_names(
+        {row.cashier for row in rows}
+        | {row.operator.user_id for row in rows if row.operator_id}
+    )
     labels = method_labels()
     for sale in rows:
         sale.cashier_name = names.get(sale.cashier, f"User #{sale.cashier}")
+        sale.operator_name = (
+            names.get(sale.operator.user_id, sale.cashier_name)
+            if sale.operator_id
+            else sale.cashier_name
+        )
         methods = []
         for payment in sale.payments.all():
             label = labels.get(payment.method, payment.method)
@@ -84,6 +118,22 @@ def _decorate_sales(rows):
             and not sale.invoice_id
         )
     return rows
+
+
+def _request_meta(request):
+    return client_ip(request), (request.META.get("HTTP_USER_AGENT") or "")[:500]
+
+
+def _operator_json(row):
+    if row is None:
+        return None
+    names = _user_names({row.user_id})
+    return {
+        "id": row.id,
+        "user_id": row.user_id,
+        "name": names.get(row.user_id, f"User #{row.user_id}"),
+        "joined_at": row.joined_at.isoformat() if row.joined_at else None,
+    }
 
 
 def _today_stats():
@@ -210,26 +260,37 @@ def terminal(request):
         key=lambda row: row["name"],
     )
     policy = pos_policy()
+    active = touch_operator(open_session) if open_session is not None else None
+    operator_rows = operator_users() if open_session is not None else []
 
     context = {
         "page_title": "POS Terminal - SORA ERP",
         "open_session": open_session,
+        "active_operator": active,
+        "terminal_locked": bool(open_session is not None and active is None),
+        "operator_users": operator_rows,
+        "operator_users_json": json.dumps(operator_rows).replace("<", "\\u003c"),
         "products": products,
         "categories": categories,
         "clients": Client.objects.filter(status="active").order_by("company_name")[:200],
         "open_form": SessionOpenForm(),
         "can_sell": access.can("pos", "create"),
         "can_void": access.can("pos", "delete"),
+        "can_manage_operators": access.can("pos", "edit"),
         "today": _today_stats(),
         "recent_sales": [],
         "payment_methods_json": json.dumps(_method_rows(enabled_only=True)).replace("<", "\\u003c"),
         "pos_policy": policy,
     }
     if open_session is not None:
+        names = _user_names({active.user_id} if active else set())
+        context["active_operator_name"] = (
+            names.get(active.user_id, f"User #{active.user_id}") if active else ""
+        )
         context["session_stats"] = session_summary(open_session)
         context["recent_sales"] = _decorate_sales(
             PosSale.objects.filter(session=open_session)
-            .select_related("session")
+            .select_related("session", "operator")
             .prefetch_related("payments", "items")
             .order_by("-created_at", "-id")[:5]
         )
@@ -269,6 +330,7 @@ def checkout(request):
         if client is None:
             return JsonResponse({"ok": False, "error": "That customer could not be found."}, status=400)
 
+    ip_address, user_agent = _request_meta(request)
     try:
         sale = create_sale(
             session=session,
@@ -281,6 +343,10 @@ def checkout(request):
             customer_phone=payload.get("customer_phone") or "",
             notes=payload.get("notes") or "",
             client_reference=payload.get("client_reference") or "",
+            operator_user_id=payload.get("operator_user_id") or None,
+            pin=payload.get("pin") or None,
+            ip_address=ip_address,
+            user_agent=user_agent,
         )
     except PosError as error:
         return JsonResponse({"ok": False, "error": str(error)}, status=400)
@@ -293,6 +359,8 @@ def checkout(request):
             "total": str(sale.total_amount),
             "change": str(sale.change_amount),
             "invoice_id": sale.invoice_id,
+            "operator_id": sale.operator_id,
+            "cashier": sale.cashier,
             "redirect": f"/pos/sales/{sale.id}",
         }
     )
@@ -306,7 +374,7 @@ def checkout(request):
 def sales(request):
     access = get_access(request.user)
     queryset = (
-        PosSale.objects.select_related("session")
+        PosSale.objects.select_related("session", "operator")
         .prefetch_related("items", "payments")
         .order_by("-created_at", "-id")
     )
@@ -371,12 +439,20 @@ def _parse_day(value):
 def receipt(request, sale_id):
     access = get_access(request.user)
     sale = get_object_or_404(
-        PosSale.objects.select_related("session", "client"), pk=sale_id
+        PosSale.objects.select_related("session", "client", "operator"), pk=sale_id
     )
     items = list(sale.items.select_related("product"))
     payments = list(sale.payments.all())
-    names = _user_names({sale.cashier})
+    names = _user_names(
+        {sale.cashier} | ({sale.operator.user_id} if sale.operator_id else set())
+    )
     cashier_name = names.get(sale.cashier, f"User #{sale.cashier}")
+    operator_name = (
+        names.get(sale.operator.user_id, cashier_name)
+        if sale.operator_id
+        else cashier_name
+    )
+    unlocked = sale.session.status == "open" and active_operator(sale.session) is not None
     submission = (
         EtimsSubmission.objects.filter(pos_sale=sale).order_by("-id").first()
     )
@@ -389,7 +465,7 @@ def receipt(request, sale_id):
     can_void = (
         access.can("pos", "delete")
         and sale.status == "completed"
-        and sale.session.status == "open"
+        and unlocked
         and not refunds
         and not sale.invoice_id
         and not filed
@@ -397,6 +473,7 @@ def receipt(request, sale_id):
     can_refund = (
         access.can("pos", "edit")
         and sale.status == "completed"
+        and unlocked
         and not sale.invoice_id
         and has_remaining
     )
@@ -409,6 +486,7 @@ def receipt(request, sale_id):
             "items": items,
             "payments": payments,
             "cashier_name": cashier_name,
+            "operator_name": operator_name,
             "can_void": can_void,
             "void_form": VoidSaleForm(),
             "method_labels": method_labels(),
@@ -434,8 +512,18 @@ def sale_void(request, sale_id):
         return redirect(f"/pos/sales/{sale.id}")
     form = VoidSaleForm(request.POST)
     reason = form.cleaned_data["reason"] if form.is_valid() else ""
+    if sale.session.status == "open" and active_operator(sale.session) is None:
+        messages.error(request, "Unlock the terminal with a POS PIN before voiding sales.")
+        return redirect(f"/pos/sales/{sale.id}")
+    ip_address, user_agent = _request_meta(request)
     try:
-        void_sale(sale, request.user.id, reason)
+        void_sale(
+            sale,
+            request.user.id,
+            reason,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
     except PosError as error:
         messages.error(request, str(error))
     else:
@@ -466,6 +554,12 @@ def sale_refund(request, sale_id):
         row for row in _method_rows(enabled_only=True) if not row["is_credit"]
     ]
     session = _open_session_for(request.user)
+    active = touch_operator(session) if session is not None else None
+    if session is not None and active is None:
+        messages.error(
+            request, "Unlock the terminal with a POS PIN before processing refunds."
+        )
+        return redirect(f"/pos/sales/{sale.id}")
     rows = [row for row in refundable_items(sale) if row["refundable"]]
     if not rows:
         messages.info(request, "There is nothing left to refund on this sale.")
@@ -490,6 +584,7 @@ def sale_refund(request, sale_id):
                         "restock": bool(request.POST.get(f"restock_{row['item'].id}")),
                     }
                 )
+            ip_address, user_agent = _request_meta(request)
             try:
                 refund = create_refund(
                     sale=sale,
@@ -498,7 +593,10 @@ def sale_refund(request, sale_id):
                     method=form.cleaned_data["method"],
                     reference=form.cleaned_data.get("reference") or "",
                     reason=form.cleaned_data["reason"],
-                    user_id=request.user.id,
+                    user_id=active.user_id,
+                    operator=active,
+                    ip_address=ip_address,
+                    user_agent=user_agent,
                 )
             except PosError as error:
                 messages.error(request, str(error))
@@ -529,9 +627,18 @@ def sale_refund(request, sale_id):
 @module_access_required("pos")
 def refund_receipt(request, refund_id):
     refund = get_object_or_404(
-        PosRefund.objects.select_related("sale", "session"), pk=refund_id
+        PosRefund.objects.select_related("sale", "session", "operator"), pk=refund_id
     )
-    names = _user_names({refund.refunded_by})
+    names = _user_names(
+        {refund.refunded_by}
+        | ({refund.operator.user_id} if refund.operator_id else set())
+    )
+    user_name = names.get(refund.refunded_by, f"User #{refund.refunded_by}")
+    operator_name = (
+        names.get(refund.operator.user_id, user_name)
+        if refund.operator_id
+        else user_name
+    )
     submission = (
         EtimsSubmission.objects.filter(pos_refund=refund).order_by("-id").first()
     )
@@ -542,7 +649,8 @@ def refund_receipt(request, refund_id):
             "page_title": f"Refund {refund.refund_number} - SORA ERP",
             "refund": refund,
             "items": list(refund.items.select_related("sale_item__product")),
-            "user_name": names.get(refund.refunded_by, f"User #{refund.refunded_by}"),
+            "user_name": user_name,
+            "operator_name": operator_name,
             "method_labels": method_labels(),
             "submission": submission,
             "kra_qr": _qr_data_uri(submission.kra_qr_url) if submission else "",
@@ -556,12 +664,23 @@ def refund_receipt(request, refund_id):
 # ---------------------------------------------------------------------------
 def _decorate_sessions(rows):
     rows = list(rows)
-    names = _user_names({row.opened_by for row in rows} | {row.closed_by for row in rows})
+    active_rows = {
+        row.session_id: row.user_id
+        for row in PosSessionOperator.objects.filter(
+            session_id__in=[session.id for session in rows], left_at__isnull=True
+        )
+    }
+    names = _user_names(
+        {row.opened_by for row in rows}
+        | {row.closed_by for row in rows}
+        | set(active_rows.values())
+    )
     for session in rows:
         summary = session_summary(session)
         session.summary = summary
         session.opener_name = names.get(session.opened_by, f"User #{session.opened_by}")
         session.closer_name = names.get(session.closed_by, "") if session.closed_by else ""
+        session.active_operator_name = names.get(active_rows.get(session.id), "")
     return rows
 
 
@@ -584,6 +703,7 @@ def session_list(request):
             "today": _today_stats(),
             "can_open": access.can("pos", "create"),
             "can_close": access.can("pos", "edit"),
+            "can_manage_operators": access.can("pos", "edit"),
         },
     )
 
@@ -601,23 +721,22 @@ def session_open(request):
     if not form.is_valid():
         messages.error(request, "Please correct the till details.")
         return redirect("/pos/sessions")
-    terminal_name = form.cleaned_data["terminal_name"].strip()
-    if _open_session_for(request.user):
-        messages.error(request, "You already have an open session. Close it first.")
-        return redirect("/pos/")
-    if PosSession.objects.filter(status="open", terminal_name__iexact=terminal_name).exists():
-        messages.error(request, f"{terminal_name} already has an open session.")
+    ip_address, user_agent = _request_meta(request)
+    try:
+        session = open_session(
+            terminal_name=form.cleaned_data["terminal_name"],
+            opening_float=form.cleaned_data["opening_float"] or ZERO,
+            notes=form.cleaned_data.get("notes") or "",
+            user_id=request.user.id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+    except PosError as error:
+        messages.error(request, str(error))
         return redirect("/pos/sessions")
-    session = PosSession.objects.create(
-        session_number=next_sequence("SES", "pos_sessions", "session_number"),
-        terminal_name=terminal_name,
-        opened_by=request.user.id,
-        opened_at=timezone.now(),
-        opening_float=form.cleaned_data["opening_float"] or ZERO,
-        notes=form.cleaned_data.get("notes") or "",
-        status="open",
+    messages.success(
+        request, f"Till {session.session_number} opened on {session.terminal_name}."
     )
-    messages.success(request, f"Till {session.session_number} opened on {terminal_name}.")
     target = request.POST.get("next") or "/pos/"
     if not target.startswith("/pos"):
         target = "/pos/"
@@ -630,12 +749,17 @@ def session_detail(request, session_id):
     access = get_access(request.user)
     session = get_object_or_404(PosSession, pk=session_id)
     summary = session_summary(session)
-    names = _user_names({session.opened_by, session.closed_by})
+    active = active_operator(session)
+    names = _user_names(
+        {session.opened_by, session.closed_by}
+        | ({active.user_id} if active else set())
+    )
     session.opener_name = names.get(session.opened_by, f"User #{session.opened_by}")
     session.closer_name = names.get(session.closed_by, "") if session.closed_by else ""
+    active_operator_name = names.get(active.user_id, f"User #{active.user_id}") if active else ""
     rows = _decorate_sales(
         PosSale.objects.filter(session=session)
-        .select_related("session")
+        .select_related("session", "operator")
         .prefetch_related("items", "payments")
         .order_by("-created_at", "-id")
     )
@@ -663,9 +787,14 @@ def session_detail(request, session_id):
             "method_rows": method_rows,
             "sales": rows,
             "refunds": refunds,
+            "operators": operator_breakdown(session),
+            "active_operator": active,
+            "active_operator_name": active_operator_name,
+            "shift_report": PosShiftReport.objects.filter(session=session).first(),
             "close_form": close_form,
             "can_close": access.can("pos", "edit") and session.status == "open",
             "can_void": access.can("pos", "delete"),
+            "can_manage_operators": access.can("pos", "edit"),
         },
     )
 
@@ -687,23 +816,322 @@ def session_close(request, session_id):
     if not form.is_valid():
         messages.error(request, "Enter the counted cash amount.")
         return redirect(f"/pos/sessions/{session.id}")
-    summary = session_summary(session)
-    closing = form.cleaned_data["closing_float"] or ZERO
-    session.closed_by = request.user.id
-    session.closed_at = timezone.now()
-    session.closing_float = closing
-    session.expected_cash = summary["expected_cash"]
-    session.cash_variance = money(closing - summary["expected_cash"])
-    session.status = "closed"
-    note = (form.cleaned_data.get("notes") or "").strip()
-    if note:
-        session.notes = f"{session.notes}\nClose: {note}".strip() if session.notes else note
-    session.save()
+    ip_address, user_agent = _request_meta(request)
+    try:
+        report = close_session(
+            session,
+            user_id=request.user.id,
+            counted_cash=form.cleaned_data["closing_float"] or ZERO,
+            notes=form.cleaned_data.get("notes") or "",
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+    except PosError as error:
+        messages.error(request, str(error))
+        return redirect(f"/pos/sessions/{session.id}")
     messages.success(
         request,
-        f"Till {session.session_number} closed with a variance of {session.cash_variance:.2f}.",
+        f"Till {session.session_number} closed with a variance of {report.variance:.2f}. "
+        "The shift balancing report is ready.",
     )
-    return redirect(f"/pos/sessions/{session.id}")
+    return redirect(f"/pos/sessions/{session.id}/report")
+
+
+@login_required
+@module_access_required("pos")
+def session_report(request, session_id):
+    session = get_object_or_404(PosSession, pk=session_id)
+    report = PosShiftReport.objects.filter(session=session).first()
+    summary = session_summary(session)
+    names = _user_names({session.opened_by, session.closed_by})
+    session.opener_name = names.get(session.opened_by, f"User #{session.opened_by}")
+    session.closer_name = names.get(session.closed_by, "") if session.closed_by else ""
+    labels = method_labels()
+    method_rows = [
+        {"code": code, "label": labels.get(code, code), "amount": amount}
+        for code, amount in summary["by_method"].items()
+    ]
+    return render(
+        request,
+        "pos/shift_report.html",
+        {
+            "page_title": f"Shift Report {session.session_number} - SORA ERP",
+            "session": session,
+            "report": report,
+            "summary": summary,
+            "method_rows": method_rows,
+            "operators": operator_breakdown(session),
+            "expected_cash": report.expected_cash if report else summary["expected_cash"],
+            "counted_cash": report.counted_cash if report else None,
+            "variance": report.variance if report else None,
+            "closed": session.status == "closed",
+        },
+    )
+
+
+@login_required
+@module_access_required("pos")
+def session_report_csv(request, session_id):
+    session = get_object_or_404(PosSession, pk=session_id)
+    report = PosShiftReport.objects.filter(session=session).first()
+    summary = session_summary(session)
+    operators = operator_breakdown(session)
+    labels = method_labels()
+    names = _user_names({session.opened_by, session.closed_by})
+    response = HttpResponse(content_type="text/csv")
+    response["Content-Disposition"] = (
+        f'attachment; filename="shift-{session.session_number}.csv"'
+    )
+    response.write("\ufeff")
+    writer = csv.writer(response)
+    writer.writerow(["SORA ERP shift balancing report"])
+    writer.writerow(["Session", session.session_number])
+    writer.writerow(["Terminal", session.terminal_name])
+    writer.writerow(["Status", session.get_status_display()])
+    writer.writerow(["Opened by", names.get(session.opened_by, f"User #{session.opened_by}")])
+    writer.writerow(["Opened at", timezone.localtime(session.opened_at).strftime("%Y-%m-%d %H:%M")])
+    if session.closed_at:
+        writer.writerow(
+            [
+                "Closed by",
+                names.get(session.closed_by, f"User #{session.closed_by}")
+                if session.closed_by
+                else "",
+            ]
+        )
+        writer.writerow(
+            [
+                "Closed at",
+                timezone.localtime(session.closed_at).strftime("%Y-%m-%d %H:%M"),
+            ]
+        )
+    writer.writerow(["Opening float", session.opening_float])
+    writer.writerow(
+        [
+            "Expected cash",
+            report.expected_cash if report else summary["expected_cash"],
+        ]
+    )
+    if report:
+        writer.writerow(["Counted cash", report.counted_cash])
+        writer.writerow(["Variance", report.variance])
+    writer.writerow([])
+    writer.writerow(["Sales summary", "Value"])
+    writer.writerow(["Completed sales", summary["count"]])
+    writer.writerow(["Gross sales", summary["gross"]])
+    writer.writerow(["Refunds", summary["refunds"]])
+    writer.writerow(["Net sales", summary["net"]])
+    writer.writerow(["Discounts", summary["discounts"]])
+    writer.writerow(["Tax", summary["tax"]])
+    writer.writerow(["Change given", summary["change"]])
+    writer.writerow([])
+    writer.writerow(["Payment method", "Net amount"])
+    for code, amount in summary["by_method"].items():
+        writer.writerow([labels.get(code, code), amount])
+    writer.writerow([])
+    writer.writerow(["Cashier", "Sales", "Sales total", "Refunds", "Refund total", "Net"])
+    for row in operators:
+        writer.writerow(
+            [
+                row["name"],
+                row["sales_count"],
+                row["sales_total"],
+                row["refunds_count"],
+                row["refunds_total"],
+                row["net"],
+            ]
+        )
+    writer.writerow([])
+    writer.writerow(["Sale", "Time", "Cashier", "Status", "Items", "Total"])
+    for sale in (
+        PosSale.objects.filter(session=session)
+        .select_related("operator")
+        .prefetch_related("items")
+        .order_by("created_at", "id")
+    ):
+        writer.writerow(
+            [
+                sale.sale_number,
+                timezone.localtime(sale.created_at).strftime("%Y-%m-%d %H:%M"),
+                sale.operator.user_id if sale.operator_id else sale.cashier,
+                sale.get_status_display(),
+                sum((item.quantity for item in sale.items.all()), ZERO),
+                sale.total_amount,
+            ]
+        )
+    return response
+
+
+# ---------------------------------------------------------------------------
+# Scanner and operator APIs
+# ---------------------------------------------------------------------------
+@login_required
+@module_access_required("pos")
+def api_lookup(request):
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET for lookups."}, status=405)
+    product = lookup_product(request.GET.get("code") or "")
+    if product is None:
+        return JsonResponse(
+            {
+                "ok": False,
+                "found": False,
+                "error": "No active product matches that barcode or SKU.",
+            },
+            status=404,
+        )
+    return JsonResponse({"ok": True, "found": True, "product": product})
+
+
+def _api_session(request, payload):
+    session_id = payload.get("session_id")
+    if session_id:
+        try:
+            session = PosSession.objects.filter(pk=int(session_id), status="open").first()
+        except (TypeError, ValueError):
+            session = None
+        if session is not None:
+            return session
+    return _open_session_for(request.user)
+
+
+@login_required
+@module_access_required("pos")
+def api_operator(request):
+    if request.method != "POST":
+        return JsonResponse(
+            {"ok": False, "error": "Use POST for operator actions."}, status=405
+        )
+    try:
+        payload = json.loads(request.body.decode("utf-8") or "{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse(
+            {"ok": False, "error": "The operator request was malformed."}, status=400
+        )
+    session = _api_session(request, payload)
+    if session is None:
+        return JsonResponse(
+            {"ok": False, "error": "Open a till session first."}, status=400
+        )
+    action = (payload.get("action") or "status").strip().lower()
+    ip_address, user_agent = _request_meta(request)
+    try:
+        if action in {"status", "heartbeat"}:
+            row = touch_operator(session)
+            return JsonResponse(
+                {
+                    "ok": True,
+                    "locked": row is None,
+                    "operator": _operator_json(row),
+                    "idle_minutes": pos_policy()["operator_idle_minutes"],
+                }
+            )
+        if action == "switch":
+            try:
+                user_id = int(payload.get("user_id") or 0)
+            except (TypeError, ValueError):
+                raise PosError("Choose a cashier with a POS PIN.")
+            row = start_operator(
+                session,
+                user_id=user_id,
+                pin=payload.get("pin") or "",
+                actor_id=request.user.id,
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+            return JsonResponse(
+                {"ok": True, "locked": False, "operator": _operator_json(row)}
+            )
+        if action == "lock":
+            row = lock_terminal(
+                session,
+                actor_id=request.user.id,
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+            return JsonResponse(
+                {
+                    "ok": True,
+                    "locked": True,
+                    "operator": None,
+                    "locked_user_id": row.user_id if row else None,
+                }
+            )
+        raise PosError("Unknown operator action.")
+    except PosError as error:
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": str(error),
+                "locked": active_operator(session) is None,
+            },
+            status=400,
+        )
+
+
+@login_required
+@module_access_required("pos")
+def operator_settings(request):
+    access = get_access(request.user)
+    if not access.can("pos", "edit"):
+        messages.error(request, "You do not have permission to manage POS operators.")
+        return redirect("/pos/")
+    users = list(
+        User.objects.filter(status="active").order_by(
+            "first_name", "last_name", "email"
+        )
+    )
+    pins = {row.user_id: row for row in PosCashierPin.objects.all()}
+    choices = [
+        (user.id, f"{(user.get_full_name() or user.email)} · {user.email}")
+        for user in users
+    ]
+    form = OperatorPinForm(choices=choices)
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "pin":
+            form = OperatorPinForm(request.POST, choices=choices)
+            if form.is_valid():
+                try:
+                    set_cashier_pin(
+                        user_id=int(form.cleaned_data["user_id"]),
+                        pin=form.cleaned_data["pin"],
+                        actor_id=request.user.id,
+                    )
+                except PosError as error:
+                    messages.error(request, str(error))
+                else:
+                    messages.success(request, "POS PIN saved.")
+                    return redirect("/pos/operators")
+            else:
+                messages.error(request, "Please correct the PIN fields.")
+        elif action == "clear":
+            try:
+                user_id = int(request.POST.get("user_id") or 0)
+            except (TypeError, ValueError):
+                user_id = 0
+            clear_cashier_pin(user_id=user_id, actor_id=request.user.id)
+            messages.success(request, "POS PIN cleared.")
+            return redirect("/pos/operators")
+    rows = [
+        {
+            "user": user,
+            "pin": pins.get(user.id),
+            "can_sell": get_access(user).can("pos", "create"),
+        }
+        for user in users
+    ]
+    return render(
+        request,
+        "pos/operators.html",
+        {
+            "page_title": "POS Cashiers - SORA ERP",
+            "rows": rows,
+            "form": form,
+            "can_sell_operators": operator_users(),
+            "active_count": len([row for row in rows if row["pin"]]),
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -730,7 +1158,7 @@ def dashboard(request):
     )
     open_rows = _decorate_sessions(PosSession.objects.filter(status="open")[:5])
     recent_sales = _decorate_sales(
-        PosSale.objects.select_related("session")
+        PosSale.objects.select_related("session", "operator")
         .prefetch_related("items", "payments")
         .order_by("-created_at", "-id")[:8]
     )

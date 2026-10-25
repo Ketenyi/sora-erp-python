@@ -1,0 +1,45 @@
+<nav class="sig-tabs" aria-label="Signatures sections">
+    {% if sig_access.dashboard %}
+    <a href="{% url 'signatures_dashboard' %}" class="{% if signature_section == 'dashboard' %}active{% endif %}" {% if signature_section == 'dashboard' %}aria-current="page"{% endif %}>
+        <i class="fas fa-chart-pie"></i> Overview
+    </a>
+    {% endif %}
+    {% if sig_access.employees %}
+    <a href="{% url 'signatures_employees' %}" class="{% if signature_section == 'employees' %}active{% endif %}" {% if signature_section == 'employees' %}aria-current="page"{% endif %}>
+        <i class="fas fa-id-card"></i> People &amp; cards
+    </a>
+    {% endif %}
+    {% if sig_access.templates %}
+    <a href="{% url 'signatures_templates' %}" class="{% if signature_section == 'templates' %}active{% endif %}" {% if signature_section == 'templates' %}aria-current="page"{% endif %}>
+        <i class="fas fa-layer-group"></i> Templates
+    </a>
+    {% endif %}
+    {% if sig_access.banners %}
+    <a href="{% url 'signatures_banners' %}" class="{% if signature_section == 'banners' %}active{% endif %}" {% if signature_section == 'banners' %}aria-current="page"{% endif %}>
+        <i class="fas fa-bullhorn"></i> Campaigns
+    </a>
+    {% endif %}
+    {% if sig_access.deployments %}
+    <a href="{% url 'signatures_deployments' %}" class="{% if signature_section == 'deployments' %}active{% endif %}" {% if signature_section == 'deployments' %}aria-current="page"{% endif %}>
+        <i class="fas fa-paper-plane"></i> Deliveries
+    </a>
+    <a href="{% url 'signatures_queue' %}" class="{% if signature_section == 'queue' %}active{% endif %}" {% if signature_section == 'queue' %}aria-current="page"{% endif %}>
+        <i class="fas fa-inbox"></i> Queue
+    </a>
+    {% endif %}
+    {% if sig_manage.integrations %}
+    <a href="{% url 'signatures_integrations' %}" class="{% if signature_section == 'integrations' %}active{% endif %}" {% if signature_section == 'integrations' %}aria-current="page"{% endif %}>
+        <i class="fas fa-plug"></i> Mailboxes
+    </a>
+    {% endif %}
+    {% if sig_access.wallet %}
+    <a href="{% url 'signatures_wallet_designs' %}" class="{% if signature_section == 'wallet' %}active{% endif %}" {% if signature_section == 'wallet' %}aria-current="page"{% endif %}>
+        <i class="fas fa-wallet"></i> Wallet designs
+    </a>
+    {% endif %}
+    {% if sig_manage.settings %}
+    <a href="{% url 'signatures_settings' %}" class="{% if signature_section == 'settings' %}active{% endif %}" {% if signature_section == 'settings' %}aria-current="page"{% endif %}>
+        <i class="fas fa-sliders"></i> Settings
+    </a>
+    {% endif %}
+</nav>

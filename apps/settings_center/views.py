@@ -855,11 +855,14 @@ def etims(request):
 @login_required
 @admin_required
 def pos_settings(request):
+    from apps.pos.accounting import mapping_context, validate_mapping
     from apps.pos.models import PosPaymentMethod
     from apps.pos.services import sync_payment_methods
 
     sync_payment_methods()
     settings = _settings()
+    accounts_context = mapping_context()
+    missing_accounts = validate_mapping(accounts_context["mapping"])
     policy_form = PosSettingsForm(initial_settings=settings)
     method_form = PosPaymentMethodForm(
         is_new=True, initial={"enabled": True, "sort_order": 10}
@@ -924,6 +927,9 @@ def pos_settings(request):
             "policy_form": policy_form,
             "method_form": method_form,
             "methods": methods,
+            "accounts": accounts_context["accounts"],
+            "mapping": accounts_context["mapping"],
+            "missing_accounts": missing_accounts,
             "current_url": "settings/pos",
         },
     )

@@ -1,0 +1,193 @@
+{% extends "signatures/_base.html" %}
+{% load humanize sora_tags %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="sig-hero">
+    <div>
+        <span class="sig-eyebrow"><i class="fas fa-signature"></i> SORA Signatures</span>
+        <h2>Every person, one consistent signature and one private digital card.</h2>
+        <p>Publish mailbox signatures, run campaign banners, hand out rotating QR codes and issue wallet passes from a single, auditable workspace.</p>
+        <div class="sig-hero-actions">
+            {% if sig_edit.employees %}<a href="{% url 'signatures_employee_new' %}" class="btn btn-primary"><i class="fas fa-plus"></i> New signature</a>{% endif %}
+            {% if sig_edit.employees %}<a href="{% url 'signatures_bulk_assign' %}" class="btn btn-secondary"><i class="fas fa-users"></i> Assign in bulk</a>{% endif %}
+            {% if sig_access.templates %}<a href="{% url 'signatures_templates' %}" class="btn btn-secondary"><i class="fas fa-layer-group"></i> Templates</a>{% endif %}
+        </div>
+    </div>
+    <div class="sig-hero-side">
+        <div class="sig-hero-chip"><span><i class="fas fa-globe"></i> Public origin</span><strong>{{ base_url|default:"Request host" }}</strong></div>
+        <div class="sig-hero-chip"><span><i class="fas fa-shield-halved"></i> Scraping protection</span><strong>Tap to reveal</strong></div>
+        <div class="sig-hero-chip"><span><i class="fas fa-rotate"></i> QR rotation</span><strong>Every 24 hours</strong></div>
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+<div class="stats-row">
+    <div class="stat-box">
+        <div class="stat-icon"><i class="fas fa-signature"></i></div>
+        <div><div class="stat-number">{{ stats.active }}</div><div class="stat-label">Active signatures &middot; {{ stats.live_cards }} live card{{ stats.live_cards|pluralize }}</div></div>
+    </div>
+    <div class="stat-box">
+        <div class="stat-icon"><i class="fas fa-eye"></i></div>
+        <div><div class="stat-number">{{ stats.reviews|intcomma }}</div><div class="stat-label">Contact reveals &middot; last 30 days</div></div>
+    </div>
+    <div class="stat-box">
+        <div class="stat-icon"><i class="fas fa-download"></i></div>
+        <div><div class="stat-number">{{ stats.downloads|add:stats.wallet_downloads|intcomma }}</div><div class="stat-label">vCards {{ stats.downloads }} &middot; wallet {{ stats.wallet_downloads }}</div></div>
+    </div>
+    <div class="stat-box">
+        <div class="stat-icon"><i class="fas fa-inbox"></i></div>
+        <div><div class="stat-number">{{ stats.pending }}</div><div class="stat-label">Queued updates &middot; {{ stats.stale }} stale</div></div>
+    </div>
+</div>
+
+<div class="detail-layout">
+    <div>
+        <div class="card">
+            <div class="card-header">
+                <span><i class="fas fa-rocket"></i> Getting this workspace live</span>
+                {% if can_configure %}<a href="{% url 'signatures_settings' %}" class="btn btn-sm btn-secondary">Settings</a>{% endif %}
+            </div>
+            <div style="padding: 12px 20px 18px;">
+                <div class="sig-readiness">
+                    <div class="sig-readiness-row">
+                        {% if templates_ready %}<i class="fas fa-circle-check ready"></i>{% else %}<i class="fas fa-circle-exclamation todo"></i>{% endif %}
+                        <span>Signature templates {% if templates_ready %}are active and editable.{% else %}are not active yet — <a href="{% url 'signatures_templates' %}">publish a template</a> so people can render a signature.{% endif %}</span>
+                    </div>
+                    <div class="sig-readiness-row">
+                        {% if has_assignments %}<i class="fas fa-circle-check ready"></i>{% else %}<i class="fas fa-circle-exclamation todo"></i>{% endif %}
+                        <span>{% if has_assignments %}{{ stats.active }} signature{{ stats.active|pluralize }} active across the team.{% else %}No signatures are active yet — <a href="{% url 'signatures_bulk_assign' %}">assign them in bulk</a> from your employee list.{% endif %}</span>
+                    </div>
+                    <div class="sig-readiness-row">
+                        {% if has_connected_mailbox %}<i class="fas fa-circle-check ready"></i>{% else %}<i class="fas fa-circle-exclamation todo"></i>{% endif %}
+                        <span>{% if has_connected_mailbox %}A mailbox provider is connected for hands-off delivery.{% else %}No mailbox is connected. Signatures fall back to a manual hand-off — <a href="{% if can_configure %}{% url 'signatures_integrations' %}{% else %}{% url 'signatures_deployments' %}{% endif %}">connect Microsoft 365 or Google Workspace</a>.{% endif %}</span>
+                    </div>
+                    <div class="sig-readiness-row">
+                        {% if wallet.apple or wallet.google %}<i class="fas fa-circle-check ready"></i>{% else %}<i class="fas fa-circle-exclamation todo"></i>{% endif %}
+                        <span>{% if wallet.apple or wallet.google %}Wallet passes are available for {% if wallet.apple %}Apple Wallet{% endif %}{% if wallet.apple and wallet.google %} and {% endif %}{% if wallet.google %}Google Wallet{% endif %}.{% else %}Wallet credentials are not configured yet — cards work without them.{% if can_configure %} <a href="{% url 'signatures_settings' %}">Configure wallet passes</a>.{% endif %}{% endif %}</span>
+                    </div>
+                    <div class="sig-readiness-row">
+                        {% if base_url %}<i class="fas fa-circle-check ready"></i>{% else %}<i class="fas fa-circle-exclamation todo"></i>{% endif %}
+                        <span>Public links use <strong>{{ base_url|default:"the current request host" }}</strong>{% if not base_url %}. Set a dedicated public URL in settings to keep links stable behind proxies.{% endif %}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <span><i class="fas fa-paper-plane"></i> Recent deliveries</span>
+                <a href="{% url 'signatures_deployments' %}" class="btn btn-sm btn-secondary">All deliveries</a>
+            </div>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead><tr><th>Person</th><th>Provider</th><th>Status</th><th>Template</th><th class="text-right">When</th></tr></thead>
+                    <tbody>
+                        {% for row in recent_deployments %}
+                        <tr>
+                            <td><a href="{% url 'signatures_employee' pk=row.assignment.pk %}"><strong>{{ row.assignment.resolved_display_name }}</strong></a><div class="sig-muted">{{ row.assignment.employee.employee_code }}</div></td>
+                            <td>{% if row.provider == "google" %}Google Workspace{% elif row.provider == "microsoft" %}Microsoft 365{% else %}Manual{% endif %}</td>
+                            <td><span class="badge badge-{{ row.status|status_class }}">{{ row.get_status_display }}</span></td>
+                            <td class="sig-muted">v{{ row.template_version|default:"—" }}</td>
+                            <td class="text-right sig-muted">{{ row.created_at|date:"M d, H:i" }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="5"><div class="empty-state"><i class="fas fa-envelope-circle-check"></i><p>No signatures have been delivered yet.</p></div></td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if stats.pending or stats.stale %}
+            <div style="padding: 12px 18px; border-top: 1px solid #eef2f6;">
+                <a href="{% url 'signatures_queue' %}" class="btn btn-sm btn-secondary"><i class="fas fa-inbox"></i> Open delivery queue ({{ stats.pending }} pending)</a>
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <span><i class="fas fa-id-card"></i> Most viewed cards</span>
+                <a href="{% url 'signatures_employees' %}" class="btn btn-sm btn-secondary">All people</a>
+            </div>
+            <div style="padding: 8px 20px 16px;">
+                {% for card in top_cards %}
+                <div class="sig-wallet-row">
+                    <span class="sig-avatar sig-avatar-sm">{{ card.initials }}</span>
+                    <div style="flex:1; min-width:0;">
+                        <a href="{% url 'signatures_employee' pk=card.pk %}" class="sig-person-name" style="max-width:100%;">{{ card.resolved_display_name }}</a>
+                        <span>{{ card.resolved_job_title|default:"Team member" }}</span>
+                    </div>
+                    <span class="badge badge-info">{{ card.reveals }} reveal{{ card.reveals|pluralize }}</span>
+                </div>
+                {% empty %}
+                <div class="empty-state" style="padding: 20px 0;"><i class="fas fa-chart-simple"></i><p>Card views and reveals will appear here once people share their digital cards.</p></div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div>
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-bullhorn"></i> Campaigns</span></div>
+            <div style="padding: 18px 20px;">
+                <div class="summary-line"><span>Live campaigns</span><span>{{ stats.live_campaigns }}</span></div>
+                <div class="summary-line"><span>Reveals &middot; 30 days</span><span>{{ stats.reviews }}</span></div>
+                <div class="summary-line total"><span>Wallet downloads</span><span>{{ stats.wallet_downloads }}</span></div>
+                <a href="{% url 'signatures_banners' %}" class="btn btn-secondary" style="width:100%; justify-content:center; margin-top:14px;"><i class="fas fa-bullhorn"></i> Manage campaigns</a>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <span><i class="fas fa-plug"></i> Mailboxes</span>
+                {% if can_configure %}<a href="{% url 'signatures_integrations' %}" class="btn btn-sm btn-secondary">Manage</a>{% endif %}
+            </div>
+            <div style="padding: 6px 20px 16px;">
+                {% for row in integrations %}
+                <div class="sig-provider">
+                    <span class="sig-provider-logo"><i class="{% if row.provider == 'google' %}fa-brands fa-google{% else %}fa-brands fa-microsoft{% endif %}"></i></span>
+                    <div style="flex:1; min-width:0;">
+                        <strong>{{ row.get_provider_display }}</strong>
+                        <span>{% if row.connected %}{{ row.account_email|default:"Connected" }}{% else %}{{ row.get_status_display }}{% endif %}</span>
+                    </div>
+                    <span class="badge badge-{% if row.connected %}success{% else %}secondary{% endif %}">{% if row.connected %}Connected{% else %}Idle{% endif %}</span>
+                </div>
+                {% empty %}
+                <p class="sig-muted">No mailbox integrations have been created yet.</p>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-wallet"></i> Wallet passes</span></div>
+            <div style="padding: 6px 20px 16px;">
+                <div class="sig-wallet-row">
+                    <span class="sig-wallet-icon"><i class="fa-brands fa-apple"></i></span>
+                    <div style="flex:1;"><strong>Apple Wallet</strong><span>{% if wallet.apple %}Ready to sign pass bundles{% else %}Credentials not configured{% endif %}</span></div>
+                    <span class="badge badge-{% if wallet.apple %}success{% else %}secondary{% endif %}">{% if wallet.apple %}Ready{% else %}Setup{% endif %}</span>
+                </div>
+                <div class="sig-wallet-row">
+                    <span class="sig-wallet-icon"><i class="fa-brands fa-google"></i></span>
+                    <div style="flex:1;"><strong>Google Wallet</strong><span>{% if wallet.google %}Service account ready{% else %}Credentials not configured{% endif %}</span></div>
+                    <span class="badge badge-{% if wallet.google %}success{% else %}secondary{% endif %}">{% if wallet.google %}Ready{% else %}Setup{% endif %}</span>
+                </div>
+                <div class="sig-action-row" style="margin-top:12px;">
+                    <a href="{% url 'signatures_wallet_designs' %}" class="btn btn-sm btn-secondary"><i class="fas fa-palette"></i> Designs</a>
+                    {% if can_configure %}<a href="{% url 'signatures_settings' %}" class="btn btn-sm btn-secondary"><i class="fas fa-key"></i> Credentials</a>{% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-shield-halved"></i> Privacy by design</span></div>
+            <div style="padding: 16px 20px;">
+                <div class="sig-dark-note">
+                    <strong>No contact details in the HTML.</strong> Email, phone and calendar links are only released after a visitor taps, subject to rate limits and an optional Cloudflare Turnstile check. QRs rotate daily and vCard links expire after 20 minutes.
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,77 @@
+{% extends "signatures/_base.html" %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-users"></i> Assign signatures</h1>
+        <p>Apply one template and campaign to a group, publish their digital cards and queue delivery in one pass.</p>
+    </div>
+    <div class="page-actions">
+        <a href="{% url 'signatures_employees' %}" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> People &amp; cards</a>
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+{% if form.non_field_errors %}
+<div class="alert alert-error"><strong>Please fix the following:</strong> {{ form.non_field_errors }}</div>
+{% endif %}
+
+<form method="post">
+    {% csrf_token %}
+    <div class="detail-layout">
+        <div>
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-user-check"></i> Who receives a signature?</span></div>
+                <div style="padding: 20px;">
+                    {% include "signatures/_field.html" with field=form.employees %}
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-sliders"></i> Design &amp; publication</span></div>
+                <div style="padding: 20px;">
+                    <div class="form-grid">
+                        {% include "signatures/_field.html" with field=form.template %}
+                        {% include "signatures/_field.html" with field=form.banner %}
+                    </div>
+                    <div class="form-grid">
+                        {% include "signatures/_check.html" with field=form.activate %}
+                        {% include "signatures/_check.html" with field=form.create_cards %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="page-actions" style="margin-top: 6px;">
+                <button type="submit" class="btn btn-primary"><i class="fas fa-wand-magic-sparkles"></i> Assign &amp; queue</button>
+                <a href="{% url 'signatures_employees' %}" class="btn btn-secondary">Cancel</a>
+            </div>
+        </div>
+
+        <div>
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-circle-info"></i> What happens next</span></div>
+                <div style="padding: 18px 20px;">
+                    <div class="sig-readiness">
+                        <div class="sig-readiness-row"><i class="fas fa-user-plus ready"></i><span>A signature profile is created for anyone who does not have one yet; existing profiles are updated in place.</span></div>
+                        <div class="sig-readiness-row"><i class="fas fa-layer-group ready"></i><span>Only an active template can be assigned. Leave it blank to use the workspace default.</span></div>
+                        <div class="sig-readiness-row"><i class="fas fa-bullhorn ready"></i><span>Leave the campaign blank to rotate every live banner. Pick a campaign to pin it to these people.</span></div>
+                        <div class="sig-readiness-row"><i class="fas fa-paper-plane ready"></i><span>Activated signatures are queued immediately. Delivery uses each person's connected mailbox, or a manual hand-off when none is connected.</span></div>
+                        <div class="sig-readiness-row"><i class="fas fa-shield-halved ready"></i><span>Publishing a card enables its opaque link and rotating QR code. Contact details stay hidden until a visitor taps.</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-eraser"></i> Need a different design?</span></div>
+                <div style="padding: 16px 20px;">
+                    <p class="sig-muted" style="line-height:1.65; margin:0 0 12px;">Template colours, typography and artwork are stored in the database. Create a variation without touching code, then assign it here.</p>
+                    {% if sig_edit.templates %}<a href="{% url 'signatures_template_new' %}" class="btn btn-secondary" style="width:100%; justify-content:center;"><i class="fas fa-plus"></i> New template</a>{% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+{% endblock %}

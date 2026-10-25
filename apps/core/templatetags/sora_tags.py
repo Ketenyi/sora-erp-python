@@ -76,6 +76,18 @@ STATUS_CLASSES = {
     "enrolled": "info",
     "revoked": "danger",
     "used": "secondary",
+    "synced": "success",
+    "manual": "info",
+    "disabled": "secondary",
+    "archived": "secondary",
+    "paused": "warning",
+    "done": "success",
+    "connected": "success",
+    "disconnected": "secondary",
+    "error": "danger",
+    "voided": "secondary",
+    "success": "success",
+    "processing": "info",
 }
 
 

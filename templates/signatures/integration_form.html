@@ -1,0 +1,157 @@
+{% extends "signatures/_base.html" %}
+{% load sora_tags %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-plug"></i> {{ provider_label }}</h1>
+        <p>Register an OAuth application, connect a mailbox and choose how signatures are written.</p>
+    </div>
+    <div class="page-actions">
+        <a href="{% url 'signatures_integrations' %}" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Mailboxes</a>
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+{% if form.non_field_errors %}
+<div class="alert alert-error"><strong>Please fix the following:</strong> {{ form.non_field_errors }}</div>
+{% endif %}
+
+<div class="detail-layout">
+    <div>
+        <form method="post" action="{% url 'signatures_integration_edit' provider=provider %}">
+            {% csrf_token %}
+            <div class="card">
+                <div class="card-header">
+                    <span><i class="fas fa-key"></i> OAuth application</span>
+                    <span class="badge badge-{% if integration.status == 'connected' %}success{% elif integration.status == 'error' %}danger{% else %}secondary{% endif %}">{{ integration.get_status_display }}</span>
+                </div>
+                <div style="padding: 20px;">
+                    <div class="form-grid">
+                        {% include "signatures/_field.html" with field=form.display_name %}
+                        {% include "signatures/_field.html" with field=form.client_id %}
+                        {% include "signatures/_field.html" with field=form.client_secret %}
+                        {% include "signatures/_field.html" with field=form.directory_id %}
+                    </div>
+                    {% include "signatures/_field.html" with field=form.scope %}
+                    <div class="info">
+                        {% if has_secret %}A client secret is already stored. Leave the field blank to keep it.{% else %}Paste the client secret from the provider console. It will be encrypted immediately.{% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-paper-plane"></i> Signature delivery</span></div>
+                <div style="padding: 20px;">
+                    {% include "signatures/_check.html" with field=form.auto_deploy %}
+                    {% if provider == "microsoft" %}
+                    {% include "signatures/_field.html" with field=form.graph_signature_path %}
+                    {% include "signatures/_field.html" with field=form.bridge_url %}
+                    {% include "signatures/_field.html" with field=form.bridge_secret %}
+                    <div class="sig-dark-note">
+                        <strong>Microsoft routing.</strong> If a Graph signature profile is available it is called directly. Otherwise configure an HTTPS bridge that applies the signature through Exchange mailbox configuration. Bridge requests are signed with the bridge secret.
+                    </div>
+                    {% else %}
+                    {{ form.graph_signature_path }}
+                    {{ form.bridge_url }}
+                    <div class="sig-dark-note">
+                        <strong>Google routing.</strong> Signatures are written with the Gmail API sendAs settings endpoint using <code>gmail.settings.basic</code>. Message content is never read.
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="page-actions" style="margin-top: 6px;">
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Save connection</button>
+                <a href="{% url 'signatures_integrations' %}" class="btn btn-secondary">Cancel</a>
+            </div>
+        </form>
+
+        {% if integration.client_id and has_secret %}
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-link"></i> Authorize a mailbox</span></div>
+            <div style="padding: 18px 20px;">
+                <p class="sig-muted" style="line-height:1.65; margin-top:0;">The provider sign-in window uses the redirect URI below. Register it exactly in the provider console. Consent is requested once; the refresh token is encrypted and stored server-side.</p>
+                <div class="sig-link-box" style="margin-bottom:12px;">
+                    <code>{{ request.scheme }}://{{ request.get_host }}{% url 'signatures_oauth_callback' provider=provider %}</code>
+                    <button type="button" class="sig-copy-btn" data-copy="{{ request.scheme }}://{{ request.get_host }}{% url 'signatures_oauth_callback' provider=provider %}"><i class="fas fa-copy"></i> Copy</button>
+                </div>
+                <div class="sig-action-row">
+                    <form method="post" action="{% url 'signatures_integration_connect' provider=provider %}">
+                        {% csrf_token %}
+                        <button class="btn btn-primary"><i class="fas fa-arrow-right-to-bracket"></i> {% if has_refresh %}Reconnect mailbox{% else %}Connect mailbox{% endif %}</button>
+                    </form>
+                    {% if has_refresh %}
+                    <form method="post" action="{% url 'signatures_integration_test' provider=provider %}">
+                        {% csrf_token %}
+                        <button class="btn btn-secondary"><i class="fas fa-stethoscope"></i> Test connection</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <div>
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-circle-info"></i> Connection state</span></div>
+            <div style="padding: 12px 20px 18px;">
+                <div class="sig-details">
+                    <div class="sig-detail-row"><span>Provider</span><strong>{{ provider_label }}</strong></div>
+                    <div class="sig-detail-row"><span>Status</span><strong><span class="badge badge-{% if integration.status == 'connected' %}success{% elif integration.status == 'error' %}danger{% else %}secondary{% endif %}">{{ integration.get_status_display }}</span></strong></div>
+                    <div class="sig-detail-row"><span>Account</span><strong>{{ integration.account_email|default:"Not connected" }}</strong></div>
+                    <div class="sig-detail-row"><span>Client secret</span><strong>{% if has_secret %}Stored{% else %}Missing{% endif %}</strong></div>
+                    <div class="sig-detail-row"><span>Refresh token</span><strong>{% if has_refresh %}Stored{% else %}Missing{% endif %}</strong></div>
+                    <div class="sig-detail-row"><span>Last connected</span><strong>{{ integration.last_connected_at|date:"M d, Y H:i"|default:"—" }}</strong></div>
+                    <div class="sig-detail-row"><span>Last synced</span><strong>{{ integration.last_synced_at|date:"M d, Y H:i"|default:"—" }}</strong></div>
+                </div>
+                {% if integration.last_error %}
+                <div class="alert alert-error" style="margin-top:12px; font-size:11px;">{{ integration.last_error|truncatechars:300 }}</div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-shield-halved"></i> Hardened by design</span></div>
+            <div style="padding: 16px 20px;">
+                <div class="sig-readiness">
+                    <div class="sig-readiness-row"><i class="fas fa-lock ready"></i><span>Secrets are encrypted before they touch the database and are never sent back to the browser.</span></div>
+                    <div class="sig-readiness-row"><i class="fas fa-user-shield ready"></i><span>OAuth state is single-use, bound to your session and expires when the callback completes.</span></div>
+                    <div class="sig-readiness-row"><i class="fas fa-key ready"></i><span>Requested scopes are limited to mailbox settings; message bodies and address books are not accessible.</span></div>
+                    <div class="sig-readiness-row"><i class="fas fa-list-check ready"></i><span>Configuration changes, connection tests and disconnects are recorded in the audit log.</span></div>
+                </div>
+            </div>
+        </div>
+
+        {% if provider == "microsoft" %}
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-diagram-project"></i> Recommended Azure setup</span></div>
+            <div style="padding: 16px 20px;">
+                <ol class="sig-muted" style="line-height:1.8; padding-left:18px; margin:0;">
+                    <li>Register an app in Microsoft Entra ID and add the redirect URI above.</li>
+                    <li>Create a client secret and paste it here.</li>
+                    <li>Grant delegated <strong>MailboxSettings.ReadWrite</strong> consent.</li>
+                    <li>Use tenant ID <strong>common</strong> for multi-tenant consent, or your directory ID to restrict it.</li>
+                </ol>
+            </div>
+        </div>
+        {% else %}
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-diagram-project"></i> Recommended Google setup</span></div>
+            <div style="padding: 16px 20px;">
+                <ol class="sig-muted" style="line-height:1.8; padding-left:18px; margin:0;">
+                    <li>Create an OAuth client in Google Cloud Console and add the redirect URI above.</li>
+                    <li>Enable the Gmail API for the project.</li>
+                    <li>Add the <strong>gmail.settings.basic</strong> scope on the OAuth consent screen.</li>
+                    <li>Paste the client ID and secret here, save, then connect the mailbox.</li>
+                </ol>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

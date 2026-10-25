@@ -72,7 +72,7 @@
                 <div style="padding: 12px 0;">
                     <div class="receipt-meta"><span>Receipt</span><strong>{{ sale.sale_number }}</strong></div>
                     <div class="receipt-meta"><span>Date</span><strong>{{ sale.created_at|date:"M d, Y H:i" }}</strong></div>
-                    <div class="receipt-meta"><span>Cashier</span><strong>{{ cashier_name }}</strong></div>
+                    <div class="receipt-meta"><span>Cashier</span><strong>{{ operator_name|default:cashier_name }}</strong></div>
                     <div class="receipt-meta"><span>Terminal</span><strong>{{ sale.session.terminal_name }}</strong></div>
                     <div class="receipt-meta">
                         <span>Customer</span>
@@ -169,7 +169,7 @@
             <div class="card-header"><span><i class="fas fa-circle-info"></i> Sale Details</span></div>
             <div style="padding: 18px;">
                 <div class="detail-item"><div class="detail-label">Receipt</div><div class="detail-value mono">{{ sale.sale_number }}</div></div>
-                <div class="detail-item"><div class="detail-label">Cashier</div><div class="detail-value">{{ cashier_name }}</div></div>
+                <div class="detail-item"><div class="detail-label">Cashier</div><div class="detail-value">{{ operator_name|default:cashier_name }}</div></div>
                 <div class="detail-item"><div class="detail-label">Till session</div><div class="detail-value"><a href="/pos/sessions/{{ sale.session.id }}">{{ sale.session.session_number }}</a></div></div>
                 <div class="detail-item"><div class="detail-label">Recorded</div><div class="detail-value">{{ sale.created_at|date:"M d, Y H:i" }}</div></div>
                 <div class="detail-item"><div class="detail-label">Items</div><div class="detail-value">{{ items|length }} line{{ items|length|pluralize }}</div></div>
