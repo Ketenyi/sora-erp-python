@@ -61,7 +61,7 @@ def dashboard(request):
         request,
         "crm/dashboard.html",
         {
-            "page_title": "CRM Dashboard - SORA ERP",
+            "page_title": "CRM Dashboard - Velldot ERP",
             "stats": stats,
             "recent_clients": recent_clients,
             "recent_vendors": recent_vendors,
@@ -90,7 +90,7 @@ def client_list(request):
         request,
         "crm/clients.html",
         {
-            "page_title": "Clients - SORA ERP",
+            "page_title": "Clients - Velldot ERP",
             "page_obj": page_obj,
             "clients": page_obj.object_list,
             "search_query": query,
@@ -117,7 +117,7 @@ def client_create(request):
     return render(
         request,
         "crm/client_form.html",
-        {"page_title": "New Client - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "New Client - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -138,7 +138,7 @@ def client_edit(request, pk):
         request,
         "crm/client_form.html",
         {
-            "page_title": f"Edit {client.company_name} - SORA ERP",
+            "page_title": f"Edit {client.company_name} - Velldot ERP",
             "form": form,
             "client": client,
             "is_edit": True,
@@ -172,7 +172,7 @@ def client_view(request, pk):
         request,
         "crm/client_view.html",
         {
-            "page_title": f"{client.company_name} - SORA ERP",
+            "page_title": f"{client.company_name} - Velldot ERP",
             "client": client,
             "quotes": quotes,
             "invoices": invoices,
@@ -243,7 +243,7 @@ def vendor_list(request):
         request,
         "crm/vendors.html",
         {
-            "page_title": "Vendors - SORA ERP",
+            "page_title": "Vendors - Velldot ERP",
             "page_obj": page_obj,
             "vendors": page_obj.object_list,
             "search_query": query,
@@ -271,7 +271,7 @@ def vendor_create(request):
     return render(
         request,
         "crm/vendor_form.html",
-        {"page_title": "New Vendor - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "New Vendor - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -293,7 +293,7 @@ def vendor_edit(request, pk):
         request,
         "crm/vendor_form.html",
         {
-            "page_title": f"Edit {vendor.company_name} - SORA ERP",
+            "page_title": f"Edit {vendor.company_name} - Velldot ERP",
             "form": form,
             "vendor": vendor,
             "is_edit": True,
@@ -329,7 +329,7 @@ def vendor_view(request, pk):
         request,
         "crm/vendor_view.html",
         {
-            "page_title": f"{vendor.company_name} - SORA ERP",
+            "page_title": f"{vendor.company_name} - Velldot ERP",
             "vendor": vendor,
             "purchase_orders": purchase_orders,
             "bills": bills,
@@ -408,7 +408,7 @@ def reports(request):
         request,
         "crm/reports.html",
         {
-            "page_title": "CRM Reports - SORA ERP",
+            "page_title": "CRM Reports - Velldot ERP",
             "stats": stats,
             "top_clients": top_clients,
         },

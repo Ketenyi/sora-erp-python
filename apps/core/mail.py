@@ -67,8 +67,8 @@ def _legacy_config() -> dict | None:
     if values.get("mail_enabled") != "true" or not values.get("mail_host"):
         return None
     encryption = values.get("mail_encryption", "tls")
-    address = values.get("mail_from_address") or "noreply@sora.com"
-    name = values.get("mail_from_name") or "SORA ERP"
+    address = values.get("mail_from_address") or "noreply@overdott.com"
+    name = values.get("mail_from_name") or "Velldot ERP"
     return {
         "source": "workspace",
         "identity": None,
@@ -208,6 +208,7 @@ def send_template_email(
     default_subject: str = "",
     default_body: str = "",
     html_message: str | None = None,
+    attachments=None,
     fail_silently: bool = False,
 ) -> int:
     subject, body = render_email_template(
@@ -222,6 +223,7 @@ def send_template_email(
         body,
         recipients,
         html_message=html_message,
+        attachments=attachments,
         fail_silently=fail_silently,
     )
 
@@ -291,7 +293,7 @@ def verify_identity(identity, recipient: str | None = None) -> tuple[bool, str]:
             message = EmailMultiAlternatives(
                 subject=f"Test message from {identity.from_name}",
                 body=(
-                    "This is a delivery test from SORA ERP.\n\n"
+                    "This is a delivery test from Velldot ERP.\n\n"
                     f"Sender identity: {identity.name} <{identity.from_email}>\n"
                     f"Module: {identity.get_module_display()}\n"
                 ),

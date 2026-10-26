@@ -753,7 +753,7 @@ def ensure_starter_content() -> None:
     if SignatureTemplate.objects.exists():
         return
     company = get_company_settings()
-    accent = company.get("primary_color") or "#FFD700"
+    accent = company.get("primary_color") or "#126EF5"
     if current_tenant() is not None and getattr(current_tenant(), "primary_color", ""):
         accent = current_tenant().primary_color
     defaults = [

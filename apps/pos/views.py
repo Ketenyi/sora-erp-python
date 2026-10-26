@@ -264,7 +264,7 @@ def terminal(request):
     operator_rows = operator_users() if open_session is not None else []
 
     context = {
-        "page_title": "POS Terminal - SORA ERP",
+        "page_title": "POS Terminal - Velldot ERP",
         "open_session": open_session,
         "active_operator": active,
         "terminal_locked": bool(open_session is not None and active is None),
@@ -409,7 +409,7 @@ def sales(request):
         request,
         "pos/sales.html",
         {
-            "page_title": "POS Sales - SORA ERP",
+            "page_title": "POS Sales - Velldot ERP",
             "page_obj": page_obj,
             "sales": rows,
             "today": _today_stats(),
@@ -481,7 +481,7 @@ def receipt(request, sale_id):
         request,
         "pos/receipt.html",
         {
-            "page_title": f"Receipt {sale.sale_number} - SORA ERP",
+            "page_title": f"Receipt {sale.sale_number} - Velldot ERP",
             "sale": sale,
             "items": items,
             "payments": payments,
@@ -613,7 +613,7 @@ def sale_refund(request, sale_id):
         request,
         "pos/refund.html",
         {
-            "page_title": f"Refund {sale.sale_number} - SORA ERP",
+            "page_title": f"Refund {sale.sale_number} - Velldot ERP",
             "sale": sale,
             "rows": rows,
             "form": form,
@@ -646,7 +646,7 @@ def refund_receipt(request, refund_id):
         request,
         "pos/refund_receipt.html",
         {
-            "page_title": f"Refund {refund.refund_number} - SORA ERP",
+            "page_title": f"Refund {refund.refund_number} - Velldot ERP",
             "refund": refund,
             "items": list(refund.items.select_related("sale_item__product")),
             "user_name": user_name,
@@ -696,7 +696,7 @@ def session_list(request):
         request,
         "pos/sessions.html",
         {
-            "page_title": "Till Sessions - SORA ERP",
+            "page_title": "Till Sessions - Velldot ERP",
             "sessions": rows,
             "open_sessions": open_rows,
             "open_form": SessionOpenForm(),
@@ -781,7 +781,7 @@ def session_detail(request, session_id):
         request,
         "pos/session_detail.html",
         {
-            "page_title": f"Till {session.session_number} - SORA ERP",
+            "page_title": f"Till {session.session_number} - Velldot ERP",
             "session": session,
             "summary": summary,
             "method_rows": method_rows,
@@ -855,7 +855,7 @@ def session_report(request, session_id):
         request,
         "pos/shift_report.html",
         {
-            "page_title": f"Shift Report {session.session_number} - SORA ERP",
+            "page_title": f"Shift Report {session.session_number} - Velldot ERP",
             "session": session,
             "report": report,
             "summary": summary,
@@ -884,7 +884,7 @@ def session_report_csv(request, session_id):
     )
     response.write("\ufeff")
     writer = csv.writer(response)
-    writer.writerow(["SORA ERP shift balancing report"])
+    writer.writerow(["Velldot ERP shift balancing report"])
     writer.writerow(["Session", session.session_number])
     writer.writerow(["Terminal", session.terminal_name])
     writer.writerow(["Status", session.get_status_display()])
@@ -1125,7 +1125,7 @@ def operator_settings(request):
         request,
         "pos/operators.html",
         {
-            "page_title": "POS Cashiers - SORA ERP",
+            "page_title": "POS Cashiers - Velldot ERP",
             "rows": rows,
             "form": form,
             "can_sell_operators": operator_users(),
@@ -1188,7 +1188,7 @@ def dashboard(request):
         request,
         "pos/dashboard.html",
         {
-            "page_title": "POS Dashboard - SORA ERP",
+            "page_title": "POS Dashboard - Velldot ERP",
             "today": stats,
             "top_products": top_products,
             "low_stock": low_stock,

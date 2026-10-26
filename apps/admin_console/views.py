@@ -138,7 +138,7 @@ def dashboard(request):
         request,
         "admin_console/dashboard.html",
         {
-            "page_title": "Admin Console - SORA ERP",
+            "page_title": "Admin Console - Velldot ERP",
             "company": company,
             "currency_symbol": currency,
             "stats": stats,

@@ -1,0 +1,206 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Velldot implementation guide, module manuals, workbook, sales and marketing resources.">
+    <title>{{ page_title }} | Velldot ERP</title>
+    <link rel="icon" type="image/svg+xml" href="{% static 'brand/velldot-mark.svg' %}">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+    <style>
+        :root{font-family:Inter,"Segoe UI",sans-serif;color:#182b43;background:#f7f9fc;font-synthesis:none}
+        *{box-sizing:border-box}
+        body{margin:0}
+        a{color:#126ef5;text-decoration:none}
+        a:hover{text-decoration:underline}
+        .topbar{height:68px;background:#fff;border-bottom:1px solid #e1e8f0;display:flex;align-items:center;justify-content:space-between;padding:0 max(24px,calc((100vw - 1240px)/2))}
+        .brand{display:flex;align-items:center;gap:10px;color:#10243d;font-weight:800;letter-spacing:.02em}
+        .brand img{width:34px;height:34px}
+        .topbar nav{display:flex;gap:20px;font-size:13px;font-weight:600}
+        .hero{background:#0b1728;color:#fff;padding:68px 24px}
+        .hero-inner{max-width:1240px;margin:auto}
+        .eyebrow{color:#55a0ff;text-transform:uppercase;font-size:11px;font-weight:800;letter-spacing:.14em}
+        h1{max-width:840px;font-size:clamp(34px,5.4vw,62px);letter-spacing:-.045em;line-height:1.04;margin:15px 0}
+        .hero p:not(.eyebrow){max-width:760px;color:#c1ccda;font-size:16px;line-height:1.75}
+        .hero-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
+        .button{display:inline-flex;padding:11px 15px;border-radius:9px;background:#126ef5;color:#fff;font-size:13px;font-weight:700}
+        .button.secondary{border:1px solid #526176;background:transparent}
+        .layout{max-width:1240px;margin:36px auto 80px;padding:0 24px;display:grid;grid-template-columns:240px minmax(0,1fr);gap:32px;align-items:start}
+        aside{position:sticky;top:20px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px}
+        aside strong{display:block;margin-bottom:10px;font-size:13px}
+        aside a{display:block;padding:7px 0;color:#526176;font-size:12px}
+        main{min-width:0}
+        .section{padding:28px;margin-bottom:20px;border:1px solid #e2e8f0;border-radius:14px;background:#fff}
+        .section h2{font-size:24px;letter-spacing:-.025em;margin:0 0 10px}
+        .section>p{color:#53647a;line-height:1.7;font-size:14px}
+        .phase,.setting,.manual,.resource{border:1px solid #e4eaf1;border-radius:10px;background:#fff;margin-top:12px}
+        details>summary{cursor:pointer;list-style:none;padding:15px 17px;font-weight:700}
+        details>summary::-webkit-details-marker{display:none}
+        details>summary:after{content:"+";float:right;color:#126ef5}
+        details[open]>summary:after{content:"−"}
+        .detail-body{padding:0 18px 18px;color:#46586d;font-size:13px;line-height:1.72}
+        .detail-body h3{color:#182b43;font-size:13px;margin:18px 0 6px}
+        .detail-body p{margin:8px 0}
+        .detail-body ul,.detail-body ol{padding-left:20px;margin:7px 0}
+        .role{display:inline-block;padding:5px 8px;border-radius:20px;background:#edf4ff;color:#225ba7;font-size:11px}
+        .download-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:18px}
+        .resource{padding:16px}
+        .resource h3{font-size:14px;margin:0 0 6px}
+        .resource p{color:#64748b;font-size:12px;line-height:1.6}
+        .resource a{font-size:12px;font-weight:700}
+        .notice{padding:14px 16px;border-left:3px solid #126ef5;background:#f0f6ff;color:#35506f;font-size:13px;line-height:1.7}
+        .footer{background:#0b1728;color:#a9b7c9;padding:24px;text-align:center;font-size:12px}
+        .footer a{color:#fff;font-weight:700;margin-left:8px}
+        .search{width:100%;padding:11px 13px;border:1px solid #d7e0eb;border-radius:8px;font:inherit}
+        .muted{color:#64748b}
+        code{padding:2px 5px;border-radius:4px;background:#f1f5f9}
+        @media(max-width:850px){.layout{grid-template-columns:1fr}aside{position:static}.download-grid{grid-template-columns:1fr}}
+        @media(max-width:560px){.topbar{padding-inline:16px}.topbar nav{gap:10px}.topbar nav a:first-child{display:none}.layout{padding-inline:14px;margin-top:18px}.section{padding:19px}.hero{padding:48px 20px}}
+    </style>
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" href="/"><img src="{% static 'brand/velldot-mark.svg' %}" alt=""><span>VELLDOT DOCUMENTATION</span></a>
+        <nav aria-label="Velldot links"><a href="/login">Sign in</a><a href="/pricing">Editions</a></nav>
+    </header>
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">Customer implementation library</p>
+            <h1>Implement, configure and operate Velldot with confidence.</h1>
+            <p>Use this practical guide to plan a tenant rollout, configure licensed modules, migrate data, validate roles and launch with support. Downloadable materials are provided for project teams, sales and customer education.</p>
+            <div class="hero-actions">
+                <a class="button" href="#implementation">Start the implementation guide</a>
+                <a class="button secondary" href="#downloads">Download the resource library</a>
+            </div>
+        </div>
+    </section>
+    <div class="layout">
+        <aside aria-label="Documentation contents">
+            <label for="doc-search"><strong>Search module manuals</strong></label>
+            <input id="doc-search" class="search" type="search" placeholder="Search modules and topics">
+            <nav>
+                <a href="#implementation">Implementation phases</a>
+                <a href="#settings">Product-wide settings</a>
+                <a href="#modules">Module manuals</a>
+                <a href="#integrations">Tenant URL and integrations</a>
+                <a href="#sales">Sales guide</a>
+                <a href="#marketing">Marketing playbook</a>
+                <a href="#pricing">Pricing policy</a>
+                <a href="#faq">Frequently asked questions</a>
+                <a href="#downloads">PDF, Excel and PPT resources</a>
+            </nav>
+        </aside>
+        <main id="documentation-content">
+            <section class="section" id="implementation">
+                <p class="eyebrow">01 · Delivery method</p>
+                <h2>Implementation, from discovery to supported launch</h2>
+                <p>Run each phase with named owners and recorded evidence. Do not move production data or users into a module until its owner accepts configuration and the required tests.</p>
+                {% for phase in implementation_phases %}
+                <details class="phase" {% if forloop.first %}open{% endif %}>
+                    <summary>{{ phase.title }} <span class="muted">· {{ phase.outcome }}</span></summary>
+                    <div class="detail-body">
+                        <p><span class="role">Accountable: {{ phase.owner }}</span></p>
+                        <h3>Step-by-step activities</h3><ol>{% for step in phase.steps %}<li>{{ step }}</li>{% endfor %}</ol>
+                        <h3>Exit criteria</h3><ul>{% for item in phase.exit %}<li>{{ item }}</li>{% endfor %}</ul>
+                    </div>
+                </details>
+                {% endfor %}
+            </section>
+            <section class="section" id="settings">
+                <p class="eyebrow">02 · Administration</p>
+                <h2>Whole-product configuration and ownership</h2>
+                <p>Workspace-wide administration is separate from module configuration. Only configure licensed modules, and keep sensitive provider credentials with their named owner.</p>
+                {% for setting in product_settings %}
+                <details class="setting">
+                    <summary>{{ setting.scope }} <span class="muted">· {{ setting.owner }}</span></summary>
+                    <div class="detail-body"><h3>Procedure</h3><ol>{% for step in setting.procedure %}<li>{{ step }}</li>{% endfor %}</ol><p><strong>Control:</strong> {{ setting.control }}</p></div>
+                </details>
+                {% endfor %}
+            </section>
+            <section class="section" id="modules">
+                <p class="eyebrow">03 · Product manuals</p>
+                <h2>Configuration and operating manuals by module</h2>
+                <p>Each manual includes prerequisites, roles, configuration sequence, daily workflow, operating controls, troubleshooting and acceptance tests.</p>
+                {% for module in module_manuals %}
+                <details class="manual" data-search="{{ module.name|lower }} {{ module.purpose|lower }}">
+                    <summary>{{ module.name }} <span class="muted">· {{ module.purpose }}</span></summary>
+                    <div class="detail-body">
+                        <p><strong>Roles:</strong> {{ module.roles }}</p>
+                        <h3>Prerequisites and ownership</h3><ul>{% for step in module.prerequisites %}<li>{{ step }}</li>{% endfor %}</ul>
+                        <h3>Initial configuration sequence</h3><ol>{% for step in module.configure %}<li>{{ step }}</li>{% endfor %}</ol>
+                        <h3>Daily operating workflow</h3><ol>{% for step in module.workflow %}<li>{{ step }}</li>{% endfor %}</ol>
+                        <h3>Controls and review</h3><ul>{% for step in module.controls %}<li>{{ step }}</li>{% endfor %}</ul>
+                        <h3>Troubleshooting</h3><ul>{% for step in module.troubleshooting %}<li>{{ step }}</li>{% endfor %}</ul>
+                        <h3>Acceptance tests</h3><ul>{% for step in module.acceptance %}<li>{{ step }}</li>{% endfor %}</ul>
+                    </div>
+                </details>
+                {% endfor %}
+            </section>
+            <section class="section" id="integrations">
+                <p class="eyebrow">04 · Access and integrations</p>
+                <h2>Trial address, paid domains and integration boundaries</h2>
+                {% for item in product_faq|slice:":2" %}
+                <h3>{{ item.question }}</h3><p>{{ item.answer }}</p>
+                {% endfor %}
+                <div class="notice">A tenant slug is an internal workspace identifier; it does not automatically become a subdomain. Trials use the deployment's shared Velldot platform address. Custom-domain claim, DNS verification and routing require an active paid subscription.</div>
+                <h3>HR to Signatures</h3>
+                <p>When both modules are licensed, Signatures can use the same tenant's HR employee records for approved contact and job fields. Tracked HR changes can queue a signature refresh. A mailbox provider connection and worker delivery must be configured and monitored. External HR platforms need a separate implemented and tested connector; do not assume a third-party connector is included.</p>
+                <p>For queue operations, follow the deployment runbook for <code>python manage.py sync_signatures --limit 50</code>; confirm the scheduled worker, permissions and monitoring in the target environment.</p>
+            </section>
+            <section class="section" id="sales">
+                <p class="eyebrow">05 · Sales enablement</p>
+                <h2>Discovery-to-proposal sales guide</h2>
+                <ol>{% for step in sales_playbook %}<li>{{ step }}</li>{% endfor %}</ol>
+                <p><strong>Proposal checklist:</strong> edition, included modules, estimated active users, billing cycle, currency, tax, implementation scope, data migration, integrations, support, exclusions, acceptance and decision date.</p>
+            </section>
+            <section class="section" id="marketing">
+                <p class="eyebrow">06 · Marketing materials</p>
+                <h2>Marketing campaign and brochure guidance</h2>
+                {% for item in marketing_playbook %}
+                <details class="resource"><summary>{{ item.title }}</summary><div class="detail-body"><p>{{ item.detail }}</p></div></details>
+                {% endfor %}
+                <p>Use the downloadable brochure and campaign playbook below as the approved starting point. Refresh screenshots, campaign dates, customer claims and contact details before publishing a campaign.</p>
+            </section>
+            <section class="section" id="pricing">
+                <p class="eyebrow">07 · Commercial guidance</p>
+                <h2>Edition pricing and commercial controls</h2>
+                <p>Public pricing presents Velldot editions. Module cards describe capabilities; they are not a public module price list. Confirm the current edition and customer agreement for binding amounts and terms.</p>
+                <ol>{% for item in pricing_guide %}<li>{{ item }}</li>{% endfor %}</ol>
+                <a class="button" href="/pricing">View current edition pricing</a>
+            </section>
+            <section class="section" id="faq">
+                <p class="eyebrow">08 · Reference</p>
+                <h2>Frequently asked questions</h2>
+                {% for item in product_faq %}
+                <details class="setting"><summary>{{ item.question }}</summary><div class="detail-body"><p>{{ item.answer }}</p></div></details>
+                {% endfor %}
+            </section>
+            <section class="section" id="downloads">
+                <p class="eyebrow">09 · Reusable deliverables</p>
+                <h2>Download the Velldot documentation library</h2>
+                <p>Use the web guide for the current detailed procedures. The generated files are suitable for offline workshops and internal project use; review them against current subscription terms before distribution.</p>
+                <div class="download-grid">
+                    <article class="resource"><h3>Implementation Guide</h3><p>Phased rollout, owners, readiness gates, workspace security and operational acceptance.</p><a href="{% static 'docs/velldot/Velldot-Implementation-Guide.pdf' %}">Download PDF</a></article>
+                    <article class="resource"><h3>Module Operations Manual</h3><p>Step-by-step configuration, work procedures, controls and acceptance tests for all ten modules.</p><a href="{% static 'docs/velldot/Velldot-Module-Operations-Manual.pdf' %}">Download PDF</a></article>
+                    <article class="resource"><h3>Implementation Workbook</h3><p>Workplan, module readiness, data migration, UAT scenarios and go-live checklist.</p><a href="{% static 'docs/velldot/Velldot-Implementation-Workbook.xlsx' %}">Download Excel workbook</a></article>
+                    <article class="resource"><h3>Sales and Marketing Playbook</h3><p>Discovery sequence, qualification, demonstration, proposal and measurable campaign guidance.</p><a href="{% static 'docs/velldot/Velldot-Sales-and-Marketing-Playbook.pdf' %}">Download PDF</a></article>
+                    <article class="resource"><h3>Product Brochure</h3><p>Concise overview of product scope, module capabilities and implementation approach.</p><a href="{% static 'docs/velldot/Velldot-Product-Brochure.pdf' %}">Download PDF</a></article>
+                    <article class="resource"><h3>Sales Presentation</h3><p>Editable PowerPoint for discovery, product demonstrations and stakeholder discussions.</p><a href="{% static 'docs/velldot/Velldot-Sales-Deck.pptx' %}">Download PowerPoint</a></article>
+                    <article class="resource"><h3>Edition Pricing Guide</h3><p>Edition-led quoting, active-seat count and commercial scope controls.</p><a href="{% static 'docs/velldot/Velldot-Pricing-Guide.pdf' %}">Download PDF</a></article>
+                </div>
+            </section>
+        </main>
+    </div>
+    <footer class="footer">Velldot ERP · A business product by Overdott Technologies<a href="/login">Open Velldot</a></footer>
+    <script>
+        const search = document.getElementById("doc-search");
+        search.addEventListener("input", () => {
+            const query = search.value.trim().toLowerCase();
+            document.querySelectorAll(".manual").forEach((item) => {
+                item.hidden = Boolean(query) && !item.textContent.toLowerCase().includes(query);
+            });
+        });
+    </script>
+</body>
+</html>

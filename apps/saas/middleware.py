@@ -39,6 +39,7 @@ PUBLIC_PREFIXES = (
     "/password-reset",
     "/security/",
     "/contact",
+    "/documentation/",
     "/cloud/",
     "/onboard-device",
     "/api/assets/agent/",
@@ -157,6 +158,18 @@ class TenantMiddleware:
         custom = getattr(request, "custom_domain", None)
         if custom is not None and custom.status != "verified":
             return self._domain_unavailable(request, custom)
+        if custom is not None and (
+            not custom.tenant.has_active_paid_subscription
+        ):
+            return self._domain_unavailable(
+                request,
+                custom,
+                message=(
+                    "Custom domains require an active paid Velldot subscription. "
+                    "Use your Velldot workspace address to sign in or manage billing."
+                ),
+                error_code="custom_domain_requires_paid_subscription",
+            )
 
         user = getattr(request, "user", None)
         if user is None or not getattr(user, "is_authenticated", False):
@@ -240,14 +253,14 @@ class TenantMiddleware:
                     return JsonResponse(
                         {
                             "error": "module_not_licensed",
-                            "message": "This module is not included in your SORA subscription.",
+                            "message": "This module is not included in your Velldot subscription.",
                         },
                         status=403,
                     )
                 from django.core.exceptions import PermissionDenied
 
                 raise PermissionDenied(
-                    "This module is not included in your current SORA subscription. "
+                    "This module is not included in your current Velldot subscription. "
                     "Your administrator can add it from Billing & Plan."
                 )
 
@@ -258,19 +271,26 @@ class TenantMiddleware:
 
             return self.get_response(request)
 
-    def _domain_unavailable(self, request, domain):
+    def _domain_unavailable(
+        self, request, domain, *, message=None, error_code="domain_not_verified"
+    ):
+        message = message or "This custom domain is not ready for this workspace."
         if _wants_json(request):
             response = JsonResponse(
                 {
-                    "error": "domain_not_verified",
-                    "message": "This custom domain is not ready for this workspace.",
+                    "error": error_code,
+                    "message": message,
                 },
-                status=404,
+                status=403 if error_code != "domain_not_verified" else 404,
             )
             add_never_cache_headers(response)
             return response
         tenant = domain.tenant
-        status = 403 if domain.status == "disabled" else 404
+        status = (
+            403
+            if domain.status == "disabled" or error_code != "domain_not_verified"
+            else 404
+        )
         with tenant_context(tenant), _tenant_timezone(tenant):
             request.tenant = tenant
             return render(
@@ -280,6 +300,10 @@ class TenantMiddleware:
                     "domain": domain,
                     "tenant": tenant,
                     "platform_url": platform_origin(),
+                    "message": message,
+                    "subscription_required": (
+                        error_code == "custom_domain_requires_paid_subscription"
+                    ),
                     "page_title": "Domain not ready",
                 },
                 status=status,

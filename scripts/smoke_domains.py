@@ -451,7 +451,7 @@ with transaction.atomic():
         )
         check(
             "platform_domain_reserved",
-            "belongs to the SORA platform" in html(response)
+            "belongs to the Velldot platform" in html(response)
             and not TenantDomain.objects.filter(hostname="erp.sora-cloud.com").exists(),
         )
         try:

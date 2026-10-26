@@ -136,7 +136,7 @@ class SignatureTemplateForm(SignatureFormMixin, forms.ModelForm):
             status__in=["active", "paused"]
         )
         self.fields["default_banner"].empty_label = "No default banner"
-        self.fields["accent_color"].initial = self.instance.accent_color or "#FFD700"
+        self.fields["accent_color"].initial = self.instance.accent_color or "#126EF5"
         self.fields["ink_color"].initial = self.instance.ink_color or "#111827"
         self.fields["background_color"].initial = self.instance.background_color or "#FFFFFF"
         self.fields["font_family"].initial = (
@@ -162,7 +162,7 @@ class SignatureTemplateForm(SignatureFormMixin, forms.ModelForm):
     def clean(self):
         cleaned = super().clean()
         if not cleaned.get("accent_color"):
-            cleaned["accent_color"] = "#FFD700"
+            cleaned["accent_color"] = "#126EF5"
         if not cleaned.get("ink_color"):
             cleaned["ink_color"] = "#111827"
         if not cleaned.get("background_color"):
@@ -728,7 +728,7 @@ class WalletDesignForm(SignatureFormMixin, forms.ModelForm):
         if not instance.foreground_color:
             instance.foreground_color = "#FFFFFF"
         if not instance.label_color:
-            instance.label_color = "#FFD700"
+            instance.label_color = "#126EF5"
         upload = self.cleaned_data.get("logo_upload")
         if upload:
             instance.logo = _upload_asset(

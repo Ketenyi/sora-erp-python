@@ -31,11 +31,19 @@ from apps.saas.models import (
     SalesLeadActivity,
     Tenant,
     TenantAuditLog,
+    TenantDomain,
     TenantMembership,
     TenantModule,
     TenantPayment,
 )
 from apps.saas.services import enabled_module_map, expire_overdue_tenants
+from apps.saas.pricing import (
+    active_workspace_users,
+    module_monthly_user_rate,
+    plan_charge,
+    plan_monthly_user_rate,
+    tenant_charge,
+)
 
 saas_views.send_welcome_email = lambda *args, **kwargs: True
 saas_views.send_platform_mail = lambda *args, **kwargs: True
@@ -86,11 +94,55 @@ with transaction.atomic():
     # ------------------------------------------------------------------
     # Public portal
     # ------------------------------------------------------------------
-    check("public_landing", public.get("/"), contains="SORA ERP")
+    landing_response = public.get("/")
+    check("public_landing", landing_response, contains="Velldot ERP")
+    landing_text = landing_response.content.decode("utf-8", "replace")
+    expect(
+        "public_tenant_module_boundary",
+        "Your workspace is configured for your organization." in landing_text,
+    )
+    expect(
+        "public_velldot_brand_mark",
+        "static/brand/velldot-mark.svg" in landing_text,
+    )
     check("public_pricing", public.get("/pricing"), contains="Pricing")
-    check("public_signup", public.get("/signup"), contains="SORA Projects")
+    pricing_html = public.get("/pricing").content.decode("utf-8", "replace")
+    expect(
+        "public_pricing_is_edition_led",
+        'class="pub-plan-card' in pricing_html
+        and 'class="pub-module-card' in pricing_html
+        and "moduleCalculator" not in pricing_html
+        and "data-price=" not in pricing_html,
+    )
+    check(
+        "public_documentation_library",
+        public.get("/documentation/"),
+        contains="Implement, configure and operate Velldot",
+    )
+    documentation_html = public.get("/documentation/").content.decode(
+        "utf-8", "replace"
+    )
+    expect(
+        "documentation_has_module_manuals_and_downloads",
+        "Module Operations Manual" in documentation_html
+        and "Velldot-Implementation-Workbook.xlsx" in documentation_html
+        and "Velldot-Sales-Deck.pptx" in documentation_html,
+    )
+    check("public_signup", public.get("/signup"), contains="Velldot Projects")
     check("public_contact", public.get("/contact"), contains="Talk to sales")
     check("public_health", public.get("/health"))
+    expect(
+        "overdott_email_defaults",
+        all(
+            PlatformSetting.objects.filter(key=key, value=value).exists()
+            for key, value in (
+                ("support_email", "support@overdott.com"),
+                ("sales_email", "sales@overdott.com"),
+                ("billing_email", "billing@overdott.com"),
+                ("saas_from_email", "noreply@overdott.com"),
+            )
+        ),
+    )
 
     # ------------------------------------------------------------------
     # Public enquiry lands in the Cloud sales pipeline
@@ -302,6 +354,85 @@ with transaction.atomic():
             tenant=trial_tenant, role="owner", status="active"
         ).exists(),
     )
+    initial_domain_count = TenantDomain.objects.filter(tenant=trial_tenant).count()
+    trial_billing_html = tenant_client.get("/billing/").content.decode(
+        "utf-8", "replace"
+    )
+    expect(
+        "trial_domain_panel_explains_paid_subscription",
+        "Custom domains require an active paid subscription" in trial_billing_html
+        and "Standard workspace address" in trial_billing_html,
+    )
+    check(
+        "trial_custom_domain_claim_blocked",
+        tenant_client.post(
+            "/billing/domains/add/",
+            {"hostname": f"trial-{stamp}.example.net"},
+        ),
+        expected=(302,),
+    )
+    expect(
+        "trial_custom_domain_not_created",
+        TenantDomain.objects.filter(tenant=trial_tenant).count()
+        == initial_domain_count,
+    )
+    inactive_subscription_domain = TenantDomain.objects.create(
+        tenant=trial_tenant,
+        hostname=f"trial-{stamp}.example.org",
+        verification_token=f"trial-token-{stamp}",
+        status="verified",
+        is_primary=True,
+    )
+    custom_host_client = TestClient(
+        headers={"host": inactive_subscription_domain.hostname}
+    )
+    check(
+        "trial_verified_custom_host_is_blocked",
+        custom_host_client.get("/login"),
+        expected=(403,),
+        contains="Custom domain access requires a paid plan",
+    )
+    check(
+        "trial_custom_domain_can_be_removed",
+        tenant_client.post(
+            f"/billing/domains/{inactive_subscription_domain.id}/remove/"
+        ),
+        expected=(302,),
+    )
+    expect(
+        "trial_custom_domain_removed",
+        not TenantDomain.objects.filter(
+            pk=inactive_subscription_domain.id
+        ).exists(),
+    )
+    original_trial_plan_id = trial_tenant.plan_id
+    trial_tenant.plan = SaasPlan.objects.filter(is_active=True).first()
+    trial_tenant.status = "active"
+    trial_tenant.subscription_ends_at = timezone.now() + timedelta(days=30)
+    trial_tenant.save(
+        update_fields=["plan", "status", "subscription_ends_at", "updated_at"]
+    )
+    check(
+        "paid_custom_domain_claim_allowed",
+        tenant_client.post(
+            "/billing/domains/add/",
+            {"hostname": f"paid-{stamp}.example.net"},
+        ),
+        expected=(302,),
+    )
+    paid_domain = TenantDomain.objects.filter(tenant=trial_tenant).first()
+    expect(
+        "paid_subscription_custom_domain_created",
+        trial_tenant.has_active_paid_subscription and paid_domain is not None,
+    )
+    if paid_domain:
+        paid_domain.delete()
+    trial_tenant.plan_id = original_trial_plan_id
+    trial_tenant.status = "trial"
+    trial_tenant.subscription_ends_at = None
+    trial_tenant.save(
+        update_fields=["plan", "status", "subscription_ends_at", "updated_at"]
+    )
 
     # ------------------------------------------------------------------
     # Licensing, dynamic navigation and route gating
@@ -309,7 +440,7 @@ with transaction.atomic():
     check(
         "trial_dashboard",
         tenant_client.get("/projects/dashboard"),
-        contains="SORA Projects",
+        contains="Velldot Projects",
     )
     dashboard_html = tenant_client.get("/projects/dashboard").content.decode("utf-8")
     expect(
@@ -321,7 +452,7 @@ with transaction.atomic():
         "licensed_route_blocked",
         tenant_client.get("/accounts/dashboard"),
         expected=(403,),
-        contains="not included in your current SORA subscription",
+        contains="not included in your current Velldot subscription",
     )
     check(
         "licensed_route_json",
@@ -340,6 +471,100 @@ with transaction.atomic():
     )
     check("trial_billing", tenant_client.get("/billing/"), contains="Trial workspace")
     check("trial_banner", tenant_client.get("/projects/dashboard"), contains="trial ends in")
+    settings_response = tenant_client.get("/settings/")
+    check("licensed_module_settings", settings_response, contains="Company Settings")
+    settings_html = settings_response.content.decode("utf-8", "replace")
+    expect(
+        "settings_hide_unlicensed_integrations",
+        "eTIMS" not in settings_html and "Zoho Presence" not in settings_html,
+    )
+    expect(
+        "single_module_hides_sender_identity_settings",
+        "Sender Identities" not in settings_html,
+    )
+    email_settings_html = tenant_client.get("/settings/email").content.decode(
+        "utf-8", "replace"
+    )
+    expect(
+        "single_module_uses_workspace_mail_sender",
+        "From address" in email_settings_html
+        and "Module senders" not in email_settings_html,
+    )
+    single_sender_redirect = tenant_client.get("/settings/email-identities")
+    expect(
+        "single_module_sender_route_redirects_to_mail_server",
+        single_sender_redirect.status_code == 302
+        and location(single_sender_redirect) == "/settings/email",
+    )
+    user_form_html = tenant_client.get("/settings/users/create").content.decode(
+        "utf-8", "replace"
+    )
+    expect(
+        "single_module_role_choices_are_module_scoped",
+        "Project Manager" in user_form_html
+        and "HR Manager" not in user_form_html
+        and "Finance Manager" not in user_form_html
+        and "Workspace access" in user_form_html
+        and "Invited" in user_form_html,
+    )
+    check(
+        "unlicensed_settings_route_blocked",
+        tenant_client.get("/settings/etims"),
+        expected=(403,),
+    )
+    hr_module = SaasModule.objects.get(code="SORA_HR")
+    hr_licence = TenantModule.objects.create(
+        tenant=trial_tenant,
+        module=hr_module,
+        source="addon",
+        granted_by=platform_admin,
+    )
+    two_module_settings = tenant_client.get("/settings/").content.decode(
+        "utf-8", "replace"
+    )
+    expect(
+        "two_modules_enable_sender_identities",
+        "Sender Identities" in two_module_settings,
+    )
+    two_module_user_form = tenant_client.get(
+        "/settings/users/create"
+    ).content.decode("utf-8", "replace")
+    expect(
+        "two_module_role_choices_are_module_scoped",
+        "Project Manager" in two_module_user_form
+        and "HR Manager" in two_module_user_form
+        and "Finance Manager" not in two_module_user_form
+        and "Sales Manager" not in two_module_user_form,
+    )
+    two_module_sender_form = tenant_client.get(
+        "/settings/email-identities/create"
+    ).content.decode("utf-8", "replace")
+    expect(
+        "two_modules_only_offer_two_sender_modules",
+        'value="projects"' in two_module_sender_form
+        and 'value="hr"' in two_module_sender_form
+        and 'value="sales"' not in two_module_sender_form
+        and 'value="billing"' not in two_module_sender_form,
+    )
+    sales_module = SaasModule.objects.get(code="SORA_SALES_CRM")
+    sales_licence = TenantModule.objects.create(
+        tenant=trial_tenant,
+        module=sales_module,
+        source="addon",
+        granted_by=platform_admin,
+    )
+    three_module_sender_form = tenant_client.get(
+        "/settings/email-identities/create"
+    ).content.decode("utf-8", "replace")
+    expect(
+        "three_modules_only_offer_licensed_sender_modules",
+        'value="projects"' in three_module_sender_form
+        and 'value="hr"' in three_module_sender_form
+        and 'value="sales"' in three_module_sender_form
+        and 'value="billing"' not in three_module_sender_form,
+    )
+    hr_licence.delete()
+    sales_licence.delete()
 
     # ------------------------------------------------------------------
     # Day-31 lockout and read-only billing
@@ -490,7 +715,13 @@ with transaction.atomic():
     # Cloud Control overview pages
     # ------------------------------------------------------------------
     check("cloud_denied", tenant_client.get("/cloud/"), expected=(403,))
-    check("cloud_dashboard", cloud.get("/cloud/"), contains="Platform overview")
+    cloud_dashboard = cloud.get("/cloud/")
+    check("cloud_dashboard", cloud_dashboard, contains="Platform overview")
+    expect(
+        "cloud_velldot_brand_mark",
+        "static/brand/velldot-mark.svg"
+        in cloud_dashboard.content.decode("utf-8", "replace"),
+    )
     check("cloud_tenants", cloud.get("/cloud/tenants/"), contains="Tenants")
     check(
         "cloud_tenants_filter",
@@ -753,6 +984,41 @@ with transaction.atomic():
     # ------------------------------------------------------------------
     # Plan pricing edit
     # ------------------------------------------------------------------
+    starter_rate = plan_monthly_user_rate(starter)
+    expect(
+        "pricing_annual_discount_is_ten_months",
+        plan_charge(starter, user_count=3, cycle="yearly")
+        == starter_rate * 30,
+    )
+    expect(
+        "pricing_uses_active_workspace_accounts",
+        active_workspace_users(trial_tenant)
+        == TenantMembership.objects.filter(
+            tenant=trial_tenant, status="active"
+        ).count(),
+    )
+    existing_codes = set(
+        trial_tenant.modules.filter(is_enabled=True).values_list(
+            "module__code", flat=True
+        )
+    )
+    add_on_module = SaasModule.objects.exclude(code__in=existing_codes).first()
+    if add_on_module:
+        before_add_on = tenant_charge(trial_tenant, cycle="monthly")
+        add_on = TenantModule.objects.create(
+            tenant=trial_tenant,
+            module=add_on_module,
+            source="addon",
+            granted_by=platform_admin,
+        )
+        expect(
+            "pricing_includes_licensed_addons",
+            tenant_charge(trial_tenant, cycle="monthly")
+            == before_add_on
+            + module_monthly_user_rate([add_on_module.code])
+            * active_workspace_users(trial_tenant),
+        )
+        add_on.delete()
     check(
         "cloud_plan_edit",
         cloud.post(
@@ -761,8 +1027,6 @@ with transaction.atomic():
                 "name": starter.name,
                 "tagline": starter.tagline,
                 "description": starter.description,
-                "monthly_price": "4600.00",
-                "yearly_price": "44000.00",
                 "max_users": str(starter.max_users),
                 "included_modules": starter.included_modules,
                 "features": "\n".join(starter.features or []),
@@ -775,9 +1039,20 @@ with transaction.atomic():
     )
     starter.refresh_from_db()
     expect(
-        "cloud_plan_price_saved",
-        starter.monthly_price == Decimal("4600.00"),
-        starter.monthly_price,
+        "cloud_plan_pricing_is_module_based",
+        plan_monthly_user_rate(starter) == starter_rate,
+        plan_monthly_user_rate(starter),
+    )
+    edit_form = cloud.get(f"/cloud/plans/{starter.id}/edit/")
+    check(
+        "cloud_plan_edit_hides_legacy_fixed_prices",
+        edit_form,
+        contains="Included modules",
+    )
+    expect(
+        "cloud_plan_edit_has_no_fixed_price_fields",
+        "name=\"monthly_price\"" not in edit_form.content.decode("utf-8", "replace")
+        and "name=\"yearly_price\"" not in edit_form.content.decode("utf-8", "replace"),
     )
 
     # ------------------------------------------------------------------
@@ -790,7 +1065,7 @@ with transaction.atomic():
             payload[f"setting_{row.key}"] = "on" if row.typed_value else ""
         else:
             payload[f"setting_{row.key}"] = str(row.value)
-    payload["setting_platform_name"] = "SORA Smoke Cloud"
+    payload["setting_platform_name"] = "Velldot Smoke Cloud"
     check(
         "cloud_settings_save",
         cloud.post("/cloud/settings/brand/", payload),
@@ -798,7 +1073,7 @@ with transaction.atomic():
     )
     expect(
         "cloud_settings_persisted",
-        PlatformSetting.objects.get(key="platform_name").value == "SORA Smoke Cloud",
+        PlatformSetting.objects.get(key="platform_name").value == "Velldot Smoke Cloud",
         PlatformSetting.objects.get(key="platform_name").value,
     )
 
@@ -901,6 +1176,41 @@ with transaction.atomic():
         log is not None and log.ended_at is not None,
     )
     check("returned_to_cloud", cloud.get("/cloud/"), contains="Platform overview")
+
+    signature_licence = trial_tenant.modules.first()
+    trial_tenant.modules.exclude(pk=signature_licence.pk).delete()
+    signature_licence.module = SaasModule.objects.get(code="SORA_SIGNATURES")
+    signature_licence.save(update_fields=["module"])
+    check(
+        "signature_only_workspace_redirects_settings",
+        tenant_client.get("/settings/"),
+        expected=(302,),
+    )
+    expect(
+        "signature_only_workspace_redirect_target",
+        location(tenant_client.get("/settings/")) == "/signatures/settings",
+    )
+    signature_settings_response = tenant_client.get("/signatures/settings")
+    check(
+        "signature_settings_remain_available",
+        signature_settings_response,
+        expected=(200,),
+        contains="Signature settings",
+    )
+    signature_settings_html = signature_settings_response.content.decode(
+        "utf-8", "replace"
+    )
+    expect(
+        "signature_only_navigation_hides_global_settings",
+        "/settings/users" not in signature_settings_html
+        and "Roles &amp; Permissions" not in signature_settings_html
+        and "Administration" not in signature_settings_html,
+    )
+    check(
+        "signature_only_workspace_blocks_general_settings_routes",
+        tenant_client.get("/settings/users"),
+        expected=(302,),
+    )
 
     transaction.set_rollback(True)
 

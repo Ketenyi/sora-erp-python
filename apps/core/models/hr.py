@@ -415,7 +415,7 @@ class LeaveType(TenantScopedModel):
     requires_documentation = models.SmallIntegerField(null=True, default=0)
     requires_approval = models.SmallIntegerField(null=True, default=1)
     requires_document = models.SmallIntegerField(null=True, default=0)
-    color = models.CharField(max_length=7, null=True, blank=True, default='#FFD700')
+    color = models.CharField(max_length=7, null=True, blank=True, default='#126EF5')
     status = models.CharField(max_length=8, choices=[('active', 'Active'), ('inactive', 'Inactive')], null=True, blank=True, default='active')
     created_at = models.DateTimeField()
     updated_at = models.DateTimeField(null=True)

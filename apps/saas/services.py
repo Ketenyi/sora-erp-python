@@ -26,6 +26,12 @@ from apps.saas.models import (
     TenantPayment,
 )
 from apps.saas.catalog import MODULE_SEED, PLAN_SEED
+from apps.saas.pricing import (
+    active_workspace_users,
+    plan_charge,
+    plan_monthly_user_rate,
+    tenant_charge,
+)
 
 CORE_PATH_PREFIXES = (
     "/dashboard",
@@ -67,7 +73,7 @@ def get_setting_row(key: str) -> PlatformSetting | None:
 
 
 def plan_queryset():
-    return SaasPlan.objects.filter(is_active=True).order_by("sort_order", "monthly_price")
+    return SaasPlan.objects.filter(is_active=True).order_by("sort_order", "name")
 
 
 def public_plans():
@@ -408,7 +414,7 @@ def send_platform_mail(subject: str, body: str, recipients: list[str], html: str
 
 def send_welcome_email(tenant: Tenant, user, login_url: str, temp_password: str | None = None) -> bool:
     data = platform_settings()
-    platform = data.get("platform_name") or "SORA ERP"
+    platform = data.get("platform_name") or "Velldot ERP"
     modules = [row.module.brand_name or row.module.name for row in enabled_module_map(tenant).values()]
     trial_line = (
         f"Your trial ends on {timezone.localtime(tenant.trial_ends_at):%d %B %Y}."
@@ -433,7 +439,7 @@ def send_welcome_email(tenant: Tenant, user, login_url: str, temp_password: str 
             trial_line,
             f"Enabled modules: {', '.join(modules) if modules else 'All modules'}",
             "",
-            f"Need help? Contact {data.get('support_email') or 'support@soraerp.com'}.",
+            f"Need help? Contact {data.get('support_email') or 'support@overdott.com'}.",
             "",
             f"— The {platform} team",
         ]
@@ -444,7 +450,7 @@ def send_welcome_email(tenant: Tenant, user, login_url: str, temp_password: str 
         f"<p><a href=\"{login_url}\">Sign in to {platform}</a><br>Email: {user.email}<br>"
         f"{credential_line}</p>"
         f"<p>{trial_line}<br>Enabled modules: {', '.join(modules) if modules else 'All modules'}</p>"
-        f"<p>Need help? Contact {data.get('support_email') or 'support@soraerp.com'}.</p>"
+        f"<p>Need help? Contact {data.get('support_email') or 'support@overdott.com'}.</p>"
     )
     return send_platform_mail(subject, body, [user.email], html=html)
 
@@ -593,7 +599,7 @@ def set_tenant_status(tenant: Tenant, status: str, actor=None, reason: str = "")
             tenant.subscription_ends_at = now + timedelta(days=365)
     elif status == "suspended":
         tenant.suspended_at = now
-        tenant.suspended_reason = reason or "Suspended by SORA support."
+        tenant.suspended_reason = reason or "Suspended by Velldot support."
     elif status == "cancelled":
         tenant.cancelled_at = now
     elif status == "past_due":
@@ -682,10 +688,8 @@ def tenant_metrics() -> dict:
     mrr = Decimal("0.00")
     for tenant in active_paid:
         if tenant.plan:
-            price = tenant.plan.monthly_price
-            if tenant.billing_cycle == "yearly":
-                price = (tenant.plan.yearly_price or tenant.plan.monthly_price * 12) / Decimal("12")
-            mrr += price or Decimal("0.00")
+            price = tenant_charge(tenant, cycle=tenant.billing_cycle)
+            mrr += price / Decimal("12") if tenant.billing_cycle == "yearly" else price
     modules = (
         TenantModule.objects.filter(is_enabled=True, tenant__status__in=["active", "trial"])
         .values("module__code", "module__name", "module__brand_name")
@@ -716,12 +720,14 @@ def tenant_metrics() -> dict:
     }
 
 
-def plan_monthly_value(plan: SaasPlan | None, cycle: str = "monthly") -> Decimal:
+def plan_monthly_value(
+    plan: SaasPlan | None, cycle: str = "monthly", user_count: int = 1
+) -> Decimal:
     if plan is None:
         return Decimal("0.00")
     if cycle == "yearly":
-        return (plan.yearly_price or plan.monthly_price * 12) / Decimal("12")
-    return plan.monthly_price or Decimal("0.00")
+        return plan_charge(plan, user_count=user_count, cycle=cycle) / Decimal("12")
+    return plan_monthly_user_rate(plan) * max(user_count, 0)
 
 
 def seed_reference_data() -> dict:
@@ -827,7 +833,7 @@ def capture_sales_lead(
         for module in SaasModule.objects.filter(code__in=chosen)
     }
     module_names = ", ".join(labels.get(code, code) for code in chosen) or "Not specified"
-    platform_name = settings_data.get("platform_name") or "SORA ERP"
+    platform_name = settings_data.get("platform_name") or "Velldot ERP"
     sales_email = settings_data.get("sales_email") or ""
     context = {
         "name": lead.name,

@@ -45,6 +45,15 @@ from apps.core.security import (
 )
 from apps.core.services import get_company_settings, get_currency_symbol
 from apps.core.uploads import serve_private_media
+from apps.core.velldot_docs import (
+    IMPLEMENTATION_PHASES,
+    MARKETING_PLAYBOOK,
+    MODULE_MANUALS,
+    PRICING_GUIDE,
+    PRODUCT_FAQ,
+    PRODUCT_SETTINGS,
+    SALES_PLAYBOOK,
+)
 from apps.saas.catalog import ACCOUNT_COPY_DEFAULTS
 from apps.saas.services import (
     default_membership,
@@ -66,6 +75,24 @@ def home(request):
     from apps.saas.views import landing
 
     return landing(request)
+
+
+@require_GET
+def documentation(request):
+    return render(
+        request,
+        "documentation/index.html",
+        {
+            "page_title": "Velldot Documentation",
+            "implementation_phases": IMPLEMENTATION_PHASES,
+            "product_settings": PRODUCT_SETTINGS,
+            "module_manuals": MODULE_MANUALS,
+            "marketing_playbook": MARKETING_PLAYBOOK,
+            "sales_playbook": SALES_PLAYBOOK,
+            "pricing_guide": PRICING_GUIDE,
+            "product_faq": PRODUCT_FAQ,
+        },
+    )
 
 
 def _safe_next(request, candidate: str | None) -> str:
@@ -135,8 +162,8 @@ def _account_copy(data=None, company=None, extra=None) -> dict:
         data = platform_settings()
     if company is None:
         company = get_company_settings()
-    platform_name = data.get("platform_name") or company.get("company_name") or "SORA ERP"
-    support_email = data.get("support_email") or "support@soraerp.com"
+    platform_name = data.get("platform_name") or company.get("company_name") or "Velldot ERP"
+    support_email = data.get("support_email") or "support@overdott.com"
     placeholders = {"platform": platform_name, "support_email": support_email}
     placeholders.update(extra or {})
     copy = {
@@ -152,9 +179,9 @@ def _auth_context(request, copy=None, **extra):
     company = get_company_settings()
     data = platform_settings()
     tenant = getattr(request, "tenant", None)
-    company_name = company.get("company_name") or "SORA ERP"
+    company_name = company.get("company_name") or "Velldot ERP"
     platform_name = data.get("platform_name") or company_name
-    support_email = data.get("support_email") or "support@soraerp.com"
+    support_email = data.get("support_email") or "support@overdott.com"
     company_logo = company.get("company_logo", "").replace("/assets/uploads/", "/uploads/")
     if tenant is not None:
         company_name = tenant.display_name
@@ -445,7 +472,7 @@ def password_reset_request(request):
                 link = request.build_absolute_uri(f"/password-reset/confirm/{uid}/{token}/")
                 data = platform_settings()
                 context = {
-                    "platform": data.get("platform_name") or get_company_settings().get("company_name") or "SORA ERP",
+                    "platform": data.get("platform_name") or get_company_settings().get("company_name") or "Velldot ERP",
                     "name": user.get_full_name(),
                     "link": link,
                     "minutes": policy["password_reset_ttl_minutes"],
@@ -635,14 +662,14 @@ def security_mfa(request):
             stored = encrypt_secret(generate_totp_secret())
             request.session["sora_mfa_setup_secret"] = stored
         setup_secret = decrypt_secret(stored)
-        issuer = platform_settings().get("platform_name") or get_company_settings().get("company_name") or "SORA ERP"
+        issuer = platform_settings().get("platform_name") or get_company_settings().get("company_name") or "Velldot ERP"
         otpauth = otpauth_uri(setup_secret, request.user.email, issuer)
 
     return render(
         request,
         "core/security_mfa.html",
         {
-            "page_title": "Two-factor authentication - SORA ERP",
+            "page_title": "Two-factor authentication - Velldot ERP",
             "enabled": enabled,
             "required": required,
             "setup_secret": setup_secret,
@@ -812,7 +839,7 @@ def dashboard(request):
         request,
         "core/dashboard.html",
         {
-            "page_title": "Dashboard - SORA ERP",
+            "page_title": "Dashboard - Velldot ERP",
             "stats": stats,
             "today_quotes": today_quotes,
             "month_quotes": month_quotes,
@@ -1023,7 +1050,7 @@ def attendance_clock_out(request):
 
 @require_GET
 def health(request):
-    return JsonResponse({"status": "ok", "app": "SORA ERP", "time": timezone.now().isoformat()})
+    return JsonResponse({"status": "ok", "app": "Velldot ERP", "time": timezone.now().isoformat()})
 
 
 def permission_denied(request, exception=None):

@@ -64,7 +64,7 @@ def gantt_pdf(project, tasks) -> bytes:
     page_width, page_height = landscape(A4)
     pdf = canvas.Canvas(buffer, pagesize=landscape(A4))
     pdf.setTitle(f"Gantt - {project.project_code}")
-    pdf.setAuthor("SORA ERP")
+    pdf.setAuthor("Velldot ERP")
 
     rows = []
     for task in tasks:
@@ -106,7 +106,7 @@ def gantt_pdf(project, tasks) -> bytes:
         pdf.rect(0, page_height - 10 * mm, 60 * mm, 10 * mm, stroke=0, fill=1)
         pdf.setFillColor(NAVY)
         pdf.setFont("Helvetica-Bold", 9)
-        pdf.drawString(left_margin, page_height - 6.8 * mm, "SORA ERP · PROJECT MANAGEMENT")
+        pdf.drawString(left_margin, page_height - 6.8 * mm, "Velldot ERP · PROJECT MANAGEMENT")
         pdf.setFillColor(colors.white)
         pdf.setFont("Helvetica-Bold", 15)
         pdf.drawString(left_margin, page_height - 22 * mm, project.project_name[:80])
@@ -183,7 +183,7 @@ def gantt_pdf(project, tasks) -> bytes:
         )
         pdf.setFillColor(NAVY)
         pdf.setFont("Helvetica-Bold", 7)
-        pdf.drawRightString(page_width - right_margin, 16, "SORA ERP")
+        pdf.drawRightString(page_width - right_margin, 16, "Velldot ERP")
 
     def draw_legend():
         x = page_width - right_margin - 170
@@ -248,7 +248,7 @@ def mom_pdf(project, mom) -> bytes:
         topMargin=16 * mm,
         bottomMargin=18 * mm,
         title=f"MOM - {project.project_code}",
-        author="SORA ERP",
+        author="Velldot ERP",
     )
     styles = getSampleStyleSheet()
     body = ParagraphStyle(
@@ -268,7 +268,7 @@ def mom_pdf(project, mom) -> bytes:
     )
 
     story = [
-        Paragraph("SORA ERP · MINUTES OF MEETING", ParagraphStyle(
+        Paragraph("Velldot ERP · MINUTES OF MEETING", ParagraphStyle(
             "Kicker", parent=small, fontName="Helvetica-Bold", textColor=GOLD, fontSize=8,
         )),
         Paragraph(html.escape(mom.title), title),
@@ -284,8 +284,8 @@ def mom_pdf(project, mom) -> bytes:
         ["Status", mom.get_status_display()],
         ["Attendees", mom.attendees or "—"],
         ["Client", project.client_name or "—"],
-        ["Prepared by", f"SORA ERP · {timezone.localtime(mom.created_at):%d %b %Y}"
-         if mom.created_at else "SORA ERP"],
+        ["Prepared by", f"Velldot ERP · {timezone.localtime(mom.created_at):%d %b %Y}"
+         if mom.created_at else "Velldot ERP"],
     ]
     table = Table(meta, colWidths=[36 * mm, 120 * mm])
     table.setStyle(TableStyle([
@@ -342,7 +342,7 @@ def mom_pdf(project, mom) -> bytes:
     story += [
         Spacer(1, 14),
         Paragraph(
-            "This document was issued through the SORA ERP MOM Shield. Client approval is captured "
+            "This document was issued through the Velldot ERP MOM Shield. Client approval is captured "
             "via a single-use, HMAC-signed magic link and recorded against this document.",
             small,
         ),
@@ -356,7 +356,7 @@ def mom_pdf(project, mom) -> bytes:
         canvas_obj.setFillColor(SLATE)
         canvas_obj.setFont("Helvetica", 7)
         canvas_obj.drawString(18 * mm, 10 * mm, f"{project.project_code} · Minutes of Meeting")
-        canvas_obj.drawRightString(A4[0] - 18 * mm, 10 * mm, f"Page {doc_obj.page} · SORA ERP")
+        canvas_obj.drawRightString(A4[0] - 18 * mm, 10 * mm, f"Page {doc_obj.page} · Velldot ERP")
         canvas_obj.restoreState()
 
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
@@ -367,7 +367,7 @@ def report_pdf(title, subtitle, headers, rows, filters_text="") -> bytes:
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer, pagesize=landscape(A4), leftMargin=14 * mm, rightMargin=14 * mm,
-        topMargin=14 * mm, bottomMargin=14 * mm, title=title, author="SORA ERP",
+        topMargin=14 * mm, bottomMargin=14 * mm, title=title, author="Velldot ERP",
     )
     styles = getSampleStyleSheet()
     title_style = ParagraphStyle(
@@ -378,7 +378,7 @@ def report_pdf(title, subtitle, headers, rows, filters_text="") -> bytes:
         "ReportSmall", parent=styles["BodyText"], fontSize=8, textColor=SLATE,
     )
     story = [
-        Paragraph("SORA ERP · PROJECT ANALYTICS", ParagraphStyle(
+        Paragraph("Velldot ERP · PROJECT ANALYTICS", ParagraphStyle(
             "ReportKicker", parent=small, fontName="Helvetica-Bold", textColor=GOLD,
         )),
         Paragraph(html.escape(title), title_style),
@@ -412,7 +412,7 @@ def report_pdf(title, subtitle, headers, rows, filters_text="") -> bytes:
         story.append(Paragraph(f"Showing the first 400 of {len(rows)} rows.", small))
     story += [
         Spacer(1, 8),
-        Paragraph(f"Generated {timezone.localtime():%d %b %Y %H:%M} · SORA ERP", small),
+        Paragraph(f"Generated {timezone.localtime():%d %b %Y %H:%M} · Velldot ERP", small),
     ]
 
     def footer(canvas_obj, doc_obj):
@@ -420,7 +420,7 @@ def report_pdf(title, subtitle, headers, rows, filters_text="") -> bytes:
         canvas_obj.setFillColor(SLATE)
         canvas_obj.setFont("Helvetica", 7)
         canvas_obj.drawRightString(
-            landscape(A4)[0] - 14 * mm, 7 * mm, f"Page {doc_obj.page} · SORA ERP"
+            landscape(A4)[0] - 14 * mm, 7 * mm, f"Page {doc_obj.page} · Velldot ERP"
         )
         canvas_obj.restoreState()
 

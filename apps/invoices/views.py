@@ -2,23 +2,35 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import Count, F, Q, Sum
 from django.db.models.functions import TruncMonth
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
+from apps.core.audit import log_audit
+from apps.core.document_pdf import invoice_pdf as build_invoice_pdf
+from apps.core.document_pdf import pdf_response
+from apps.core.mail import MailNotConfigured, send_template_email
 from apps.core.models import BankAccount, Client, Invoice, InvoiceItem, Payment, Product
 from apps.core.permissions import get_access, module_access_required
-from apps.core.services import next_sequence
+from apps.core.services import (
+    get_company_settings,
+    get_currency_symbol,
+    next_sequence,
+)
 from apps.core.ui import csv_response, paginate
 from apps.invoices.forms import InvoiceForm, InvoiceItemFormSet, PaymentForm
 
+logger = logging.getLogger(__name__)
 PAGE_SIZE = 15
 STATUS_CHOICES = [
     ("draft", "Draft"),
@@ -50,6 +62,27 @@ def _client_map(invoices):
         client.id: client.company_name
         for client in Client.objects.filter(id__in=ids)
     }
+
+
+def _invoice_document(invoice):
+    items = list(InvoiceItem.objects.filter(invoice_id=invoice.id).order_by("id"))
+    client = Client.objects.filter(pk=invoice.client_id).first()
+    bank = (
+        BankAccount.objects.filter(pk=invoice.bank_account_id).first()
+        if invoice.bank_account_id
+        else None
+    )
+    settings_values = get_company_settings()
+    content = build_invoice_pdf(invoice, items, client, bank, settings_values)
+    return content, client, settings_values
+
+
+def _valid_recipient(value: str) -> str:
+    recipient = (value or "").strip()
+    if not recipient:
+        raise ValidationError("The client has no email address.")
+    validate_email(recipient)
+    return recipient
 
 
 def _filtered_invoices(request, queryset):
@@ -201,7 +234,7 @@ def dashboard(request):
         request,
         "invoices/dashboard.html",
         {
-            "page_title": "Invoices Dashboard - SORA ERP",
+            "page_title": "Invoices Dashboard - Velldot ERP",
             "stats": stats,
             "status_rows": status_rows,
             "recent_invoices": recent,
@@ -222,7 +255,7 @@ def invoice_list(request):
     )
     page_obj = paginate(request, queryset, PAGE_SIZE)
     context = {
-        "page_title": "Invoices - SORA ERP",
+        "page_title": "Invoices - Velldot ERP",
         "page_obj": page_obj,
         "invoices": page_obj.object_list,
         "clients": _client_map(page_obj.object_list),
@@ -285,7 +318,7 @@ def invoice_create(request):
         request,
         "invoices/invoice_form.html",
         {
-            "page_title": "Create Invoice - SORA ERP",
+            "page_title": "Create Invoice - Velldot ERP",
             "form": form,
             "formset": formset,
             "is_edit": False,
@@ -349,7 +382,7 @@ def invoice_edit(request, pk):
         request,
         "invoices/invoice_form.html",
         {
-            "page_title": f"Edit {invoice.invoice_number} - SORA ERP",
+            "page_title": f"Edit {invoice.invoice_number} - Velldot ERP",
             "form": form,
             "formset": formset,
             "invoice": invoice,
@@ -382,7 +415,7 @@ def invoice_view(request, pk):
         request,
         "invoices/invoice_view.html",
         {
-            "page_title": f"{invoice.invoice_number} - SORA ERP",
+            "page_title": f"{invoice.invoice_number} - Velldot ERP",
             "invoice": invoice,
             "client": client,
             "items": items,
@@ -396,6 +429,107 @@ def invoice_view(request, pk):
             "access": access,
         },
     )
+
+
+@login_required
+@module_access_required("sales", "accounts")
+def invoice_pdf(request, pk):
+    invoices, _ = _scoped_invoices(request)
+    invoice = get_object_or_404(invoices, pk=pk)
+    content, _, _ = _invoice_document(invoice)
+    log_audit(
+        "invoice_pdf_downloaded",
+        table="invoices",
+        record_id=invoice.id,
+        user_id=request.user.id,
+        new={"number": invoice.invoice_number},
+        request=request,
+    )
+    return pdf_response(content, f"Invoice-{invoice.invoice_number}.pdf")
+
+
+@login_required
+@module_access_required("sales", "accounts")
+def invoice_send(request, pk):
+    if request.method != "POST":
+        return redirect(f"/invoices/view/{pk}")
+    invoices, access = _scoped_invoices(request)
+    invoice = get_object_or_404(invoices, pk=pk)
+    if invoice.status in {"paid", "cancelled"}:
+        messages.error(request, "Paid or cancelled invoices cannot be emailed.")
+        return redirect(f"/invoices/view/{invoice.id}")
+    if not (access.can("sales", "edit") or access.can("accounts", "edit")):
+        messages.error(request, "You do not have permission to email this invoice.")
+        return redirect(f"/invoices/view/{invoice.id}")
+
+    client = Client.objects.filter(pk=invoice.client_id).first()
+    try:
+        recipient = _valid_recipient(client.email if client else "")
+    except ValidationError:
+        messages.error(request, "Add a valid email address to the client first.")
+        return redirect(f"/invoices/view/{invoice.id}")
+
+    content, _, settings_values = _invoice_document(invoice)
+    currency = get_currency_symbol(settings_values)
+    context = {
+        "invoice_number": invoice.invoice_number,
+        "client_name": (client.contact_person or client.company_name) if client else "",
+        "company_name": settings_values.get("company_name", ""),
+        "total_amount": f"{currency} {invoice.total_amount:,.2f}",
+        "due_date": invoice.due_date.strftime("%d %b %Y") if invoice.due_date else "",
+    }
+    previous_status = invoice.status
+    try:
+        sent = send_template_email(
+            "billing",
+            "invoice_sent",
+            context,
+            [recipient],
+            default_subject=f"Invoice {invoice.invoice_number}",
+            default_body=(
+                f"Dear {context['client_name']},\n\n"
+                f"Please find attached invoice {invoice.invoice_number} for "
+                f"{context['total_amount']}, due on {context['due_date']}.\n\n"
+                f"Kind regards,\n{context['company_name']}"
+            ),
+            attachments=[
+                (f"Invoice-{invoice.invoice_number}.pdf", content, "application/pdf")
+            ],
+        )
+    except MailNotConfigured:
+        messages.error(
+            request,
+            "Email is not configured. Connect a sender identity under Settings → Email identities.",
+        )
+        return redirect(f"/invoices/view/{invoice.id}")
+    except Exception:
+        logger.exception("Could not email invoice %s", invoice.pk)
+        messages.error(request, "The invoice could not be emailed. Check the mail settings.")
+        return redirect(f"/invoices/view/{invoice.id}")
+
+    if not sent:
+        messages.error(request, "The mail server did not accept the message.")
+        return redirect(f"/invoices/view/{invoice.id}")
+
+    if invoice.status == "draft":
+        invoice.status = "sent"
+        invoice.save(update_fields=["status", "updated_at"])
+    log_audit(
+        "invoice_emailed",
+        table="invoices",
+        record_id=invoice.id,
+        user_id=request.user.id,
+        old={"status": previous_status},
+        new={
+            "status": invoice.status,
+            "recipient": recipient,
+            "invoice_number": invoice.invoice_number,
+            "attached_pdf": True,
+        },
+        request=request,
+    )
+    messages.success(request, f"Invoice {invoice.invoice_number} emailed to {recipient}.")
+    return redirect(f"/invoices/view/{invoice.id}")
 
 
 @login_required
@@ -494,7 +628,7 @@ def receivables(request):
         request,
         "invoices/receivables.html",
         {
-            "page_title": "Receivables - SORA ERP",
+            "page_title": "Receivables - Velldot ERP",
             "page_obj": page_obj,
             "invoices": page_obj.object_list,
             "clients": _client_map(page_obj.object_list),
@@ -559,7 +693,7 @@ def reports(request):
         request,
         "invoices/reports.html",
         {
-            "page_title": "Invoice Reports - SORA ERP",
+            "page_title": "Invoice Reports - Velldot ERP",
             "monthly": monthly,
             "status_rows": status_rows,
             "stats": stats,

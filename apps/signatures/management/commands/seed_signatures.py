@@ -22,7 +22,7 @@ DEMO_LIMIT = 6
 
 
 class Command(BaseCommand):
-    help = "License SORA Signatures for the demo workspace and seed editable starter content."
+    help = "License Velldot Signatures for the demo workspace and seed editable starter content."
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -68,7 +68,7 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"SORA Signatures is ready for {tenant.company_name}."
+                f"Velldot Signatures is ready for {tenant.company_name}."
                 + (" Demo cards were published." if options.get("demo") else "")
             )
         )

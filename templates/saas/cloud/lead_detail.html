@@ -1,7 +1,7 @@
 {% extends "saas/cloud/base.html" %}
 {% load humanize %}
 
-{% block title %}{{ lead.company|default:lead.name }} — SORA Cloud{% endblock %}
+{% block title %}{{ lead.company|default:lead.name }} — Velldot Cloud{% endblock %}
 {% block crumb %}Lead · {{ lead.company|default:lead.name }}{% endblock %}
 
 {% block topbar_actions %}
@@ -104,7 +104,7 @@
                         <div class="action">
                             {% if activity.kind == 'converted' %}<i class="fas fa-right-to-bracket" style="color:#047857;"></i>
                             {% elif activity.kind == 'status' %}<i class="fas fa-arrows-rotate" style="color:#1d4ed8;"></i>
-                            {% elif activity.kind == 'contact' %}<i class="fas fa-envelope" style="color:#a16207;"></i>
+                            {% elif activity.kind == 'contact' %}<i class="fas fa-envelope" style="color:#0759D1;"></i>
                             {% else %}<i class="fas fa-note-sticky" style="color:#64748b;"></i>{% endif %}
                             {{ activity.get_kind_display }}
                         </div>

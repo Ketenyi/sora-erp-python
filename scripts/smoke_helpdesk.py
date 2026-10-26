@@ -33,7 +33,10 @@ from apps.helpdesk.models import (
     HelpdeskSetting,
     HelpdeskSlaPolicy,
     HelpdeskSurveyResponse,
+    HelpdeskTeam,
+    HelpdeskTeamMember,
     TicketReply,
+    priority_from_triage,
 )
 
 MAILBOX = "helpdesk.smoke@example.com"
@@ -166,6 +169,21 @@ try:
             contract_id, identity_id, employee_id = contract.id, identity.id, employee.id
 
         check("fixture employee exists", employee_id is not None)
+        check(
+            "impact urgency matrix",
+            [
+                [
+                    priority_from_triage(impact, urgency)
+                    for urgency in ("high", "medium", "low")
+                ]
+                for impact in ("high", "medium", "low")
+            ]
+            == [
+                ["critical", "high", "medium"],
+                ["high", "medium", "low"],
+                ["medium", "low", "low"],
+            ],
+        )
 
         # ------------------------------------------------------------------
         # Staff automation settings
@@ -269,6 +287,30 @@ try:
         check("settings shows survey title", "Smoke CSAT" in body)
         check("settings shows agent pool", "Smoke Helpdesk Mailbox" in body)
 
+        response = client.post(
+            "/helpdesk/settings/teams/new",
+            {
+                "name": "Smoke Network Team",
+                "description": "Smoke test support group.",
+                "is_active": "on",
+                "members": [str(employee_id)],
+            },
+        )
+        check("POST create support team", response.status_code == 302, response.status_code)
+        with tenant_context(tenant):
+            team = HelpdeskTeam.objects.get(name="Smoke Network Team")
+            team_id = team.id
+            check(
+                "support team membership saved",
+                HelpdeskTeamMember.objects.filter(
+                    team=team,
+                    employee_id=employee_id,
+                ).exists(),
+            )
+        response = client.get("/helpdesk/settings/teams")
+        check("GET support teams", response.status_code == 200, response.status_code)
+        check("support team listed", "Smoke Network Team" in html(response))
+
         # ------------------------------------------------------------------
         # Routing rules
         # ------------------------------------------------------------------
@@ -283,8 +325,9 @@ try:
                 "from_contains": "vip.example",
                 "set_priority": "critical",
                 "set_category": "incident",
-                "assignee": employee_id,
-                "round_robin": "",
+                "team": str(team_id),
+                "assignee": "",
+                "round_robin": "on",
                 "notify_client": "on",
                 "stop_processing": "on",
             },
@@ -296,7 +339,9 @@ try:
             check(
                 "routing rule outcome",
                 rule
-                and rule.assignee_id == employee_id
+                and rule.team_id == team_id
+                and rule.assignee_id is None
+                and rule.round_robin
                 and rule.set_priority == "critical"
                 and rule.match_channel == "email",
             )
@@ -327,7 +372,10 @@ try:
                 "requester_phone": "+254700000001",
                 "channel": "web",
                 "category": "incident",
-                "priority": "high",
+                "impact": "high",
+                "urgency": "medium",
+                "priority_override": "",
+                "team": str(team_id),
                 "assigned_to": "",
             },
         )
@@ -336,6 +384,16 @@ try:
             ticket = SlaTicket.objects.order_by("-id").first()
             ticket_id = ticket.id
             check("ticket auto assigned", ticket.assigned_to is not None, ticket.assigned_to)
+            check("ticket assigned to support team", ticket.assigned_group_id == team_id)
+            check(
+                "team assignment selects a member",
+                HelpdeskTeamMember.objects.filter(
+                    team_id=ticket.assigned_group_id,
+                    employee_id=ticket.assigned_to,
+                ).exists(),
+            )
+            check("ticket priority derived from triage", ticket.priority == "high", ticket.priority)
+            check("ticket impact recorded", ticket.impact == "high", ticket.impact)
             check("ticket in progress", ticket.status == "in_progress", ticket.status)
             check("ticket first response open", ticket.first_response_at is None)
             response_due = (
@@ -388,9 +446,44 @@ try:
             outbox[1]["subject"] if len(outbox) > 1 else "",
         )
 
+        with tenant_context(tenant):
+            ticket = SlaTicket.objects.get(pk=ticket_id)
+            assignee = ticket.assigned_to or ""
+        response = client.post(
+            f"/helpdesk/tickets/{ticket_id}/update",
+            {
+                "status": "in_progress",
+                "impact": "high",
+                "urgency": "high",
+                "priority_override": "",
+                "team": str(team_id),
+                "assigned_to": assignee,
+                "note": "Escalated due to wider impact.",
+                "notify_client": "",
+            },
+        )
+        check("POST escalate ticket triage", response.status_code == 302, response.status_code)
+        with tenant_context(tenant):
+            ticket = SlaTicket.objects.get(pk=ticket_id)
+            response_due = ticket.response_due_at - ticket.created_at
+            resolution_due = ticket.sla_due_at - ticket.created_at
+            check("triage escalation recalculates priority", ticket.priority == "critical", ticket.priority)
+            check(
+                "triage escalation recalculates SLA",
+                abs(response_due - timedelta(minutes=20)) < timedelta(seconds=5)
+                and abs(resolution_due - timedelta(minutes=600)) < timedelta(seconds=5),
+                (response_due, resolution_due),
+            )
+
         response = client.get(f"/helpdesk/tickets/{ticket_id}")
         body = html(response)
         check("GET ticket detail", response.status_code == 200, response.status_code)
+        check("ticket detail shows support team", "Smoke Network Team" in body)
+        response = client.get(f"/helpdesk/tickets?team={team_id}")
+        check(
+            "team queue filters tickets",
+            response.status_code == 200 and ticket_number in html(response),
+        )
         check("ticket detail timeline", "Automation log" in body)
         check("ticket detail client updates", "Client updates" in body)
         check("ticket detail shows created event", "Ticket logged" in body)
@@ -462,8 +555,14 @@ try:
                 "routing rule applied",
                 ingested.priority == "critical"
                 and ingested.category == "incident"
+                and ingested.assigned_group_id == team_id
                 and ingested.assigned_to == employee_id,
-                (ingested.priority, ingested.category, ingested.assigned_to),
+                (
+                    ingested.priority,
+                    ingested.category,
+                    ingested.assigned_group_id,
+                    ingested.assigned_to,
+                ),
             )
             check("inbound ticket in progress", ingested.status == "in_progress", ingested.status)
             check(
@@ -668,7 +767,10 @@ try:
             f"/helpdesk/tickets/{ticket_id}/update",
             {
                 "status": "resolved",
-                "priority": "high",
+                "impact": "high",
+                "urgency": "high",
+                "priority_override": "",
+                "team": str(team_id),
                 "assigned_to": assignee,
                 "note": "Tunnel MTU corrected.",
                 "notify_client": "on",
@@ -806,7 +908,10 @@ try:
             f"/helpdesk/tickets/{polled_id}/update",
             {
                 "status": "resolved",
-                "priority": "medium",
+                "impact": "medium",
+                "urgency": "medium",
+                "priority_override": "",
+                "team": "",
                 "assigned_to": polled_assignee,
                 "note": "",
                 "notify_client": "",

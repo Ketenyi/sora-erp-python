@@ -77,6 +77,14 @@ ROLE_MODULE_MAP = {
     "signatures_manager": ("signatures", "admin"),
     "signature_viewer": ("signatures", "viewer"),
     "signatures_viewer": ("signatures", "viewer"),
+    # Module-scoped roles for tenant user management
+    "helpdesk_admin": ("helpdesk", "admin"),
+    "helpdesk_viewer": ("helpdesk", "viewer"),
+    "assets_admin": ("assets", "admin"),
+    "assets_viewer": ("assets", "viewer"),
+    "pos_admin": ("pos", "admin"),
+    "pos_cashier": ("pos", "rep"),
+    "pos_viewer": ("pos", "viewer"),
 }
 
 # Fallbacks for the legacy users.role column. The original app only mapped

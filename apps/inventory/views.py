@@ -200,7 +200,7 @@ def dashboard(request):
         request,
         "inventory/dashboard.html",
         {
-            "page_title": "Inventory Dashboard - SORA ERP",
+            "page_title": "Inventory Dashboard - Velldot ERP",
             "stats": {
                 "products": len(active_products),
                 "low_stock": len(low_stock),
@@ -246,7 +246,7 @@ def products(request):
         request,
         "inventory/products.html",
         {
-            "page_title": "Products - SORA ERP",
+            "page_title": "Products - Velldot ERP",
             "page_obj": page_obj,
             "products": page_obj.object_list,
             "search_query": query,
@@ -283,7 +283,7 @@ def product_create(request):
         request,
         "inventory/product_form.html",
         {
-            "page_title": "Add Product - SORA ERP",
+            "page_title": "Add Product - Velldot ERP",
             "form": form,
             "is_edit": False,
         },
@@ -314,7 +314,7 @@ def product_edit(request, pk):
         request,
         "inventory/product_form.html",
         {
-            "page_title": "Edit Product - SORA ERP",
+            "page_title": "Edit Product - Velldot ERP",
             "form": form,
             "product": product,
             "is_edit": True,
@@ -339,7 +339,7 @@ def product_view(request, pk):
         request,
         "inventory/product_view.html",
         {
-            "page_title": f"{product.name} - SORA ERP",
+            "page_title": f"{product.name} - Velldot ERP",
             "product": product,
             "category": category,
             "movements": movements,
@@ -370,7 +370,7 @@ def product_delete(request, pk):
         request,
         "inventory/confirm_delete.html",
         {
-            "page_title": "Delete Product - SORA ERP",
+            "page_title": "Delete Product - Velldot ERP",
             "object_label": product.name,
             "object_detail": product.product_code,
             "cancel_url": f"/inventory/products/view/{product.id}",
@@ -398,7 +398,7 @@ def categories(request):
         request,
         "inventory/categories.html",
         {
-            "page_title": "Product Categories - SORA ERP",
+            "page_title": "Product Categories - Velldot ERP",
             "categories": rows,
             "can_create": access.can("inventory", "create"),
             "can_edit": access.can("inventory", "edit"),
@@ -433,7 +433,7 @@ def category_create(request):
         request,
         "inventory/category_form.html",
         {
-            "page_title": "Add Category - SORA ERP",
+            "page_title": "Add Category - Velldot ERP",
             "form": form,
             "is_edit": False,
         },
@@ -463,7 +463,7 @@ def category_edit(request, pk):
         request,
         "inventory/category_form.html",
         {
-            "page_title": "Edit Category - SORA ERP",
+            "page_title": "Edit Category - Velldot ERP",
             "form": form,
             "category": category,
             "is_edit": True,
@@ -524,7 +524,7 @@ def stock_movements(request):
         request,
         "inventory/stock_movements.html",
         {
-            "page_title": "Stock Movements - SORA ERP",
+            "page_title": "Stock Movements - Velldot ERP",
             "page_obj": page_obj,
             "movements": page_obj.object_list,
             "search_query": query,
@@ -596,7 +596,7 @@ def stock_transfers(request):
         request,
         "inventory/stock_transfers.html",
         {
-            "page_title": "Stock Transfers - SORA ERP",
+            "page_title": "Stock Transfers - Velldot ERP",
             "page_obj": page_obj,
             "transfers": page_obj.object_list,
             "status_filter": status,
@@ -668,7 +668,7 @@ def stock_transfer_create(request):
         request,
         "inventory/stock_transfer_form.html",
         {
-            "page_title": "Create Stock Transfer - SORA ERP",
+            "page_title": "Create Stock Transfer - Velldot ERP",
             "form": form,
             "formset": formset,
             "products_json": _products_json(),
@@ -802,7 +802,7 @@ def stock_adjustments(request):
         request,
         "inventory/stock_adjustments.html",
         {
-            "page_title": "Stock Adjustments - SORA ERP",
+            "page_title": "Stock Adjustments - Velldot ERP",
             "page_obj": page_obj,
             "adjustments": page_obj.object_list,
             "status_filter": status,
@@ -893,7 +893,7 @@ def stock_adjustment_create(request):
         request,
         "inventory/stock_adjustment_form.html",
         {
-            "page_title": "Create Stock Adjustment - SORA ERP",
+            "page_title": "Create Stock Adjustment - Velldot ERP",
             "form": form,
             "formset": formset,
             "reasons": ADJUSTMENT_REASONS,
@@ -992,7 +992,7 @@ def reports(request):
         request,
         "inventory/reports.html",
         {
-            "page_title": "Inventory Reports - SORA ERP",
+            "page_title": "Inventory Reports - Velldot ERP",
             "product_count": len(products),
             "low_count": len([p for p in products if p.stock_status == "low"]),
             "out_count": len([p for p in products if p.stock_status == "out"]),
@@ -1011,7 +1011,7 @@ def report_stock_levels(request):
         request,
         "inventory/report_stock_levels.html",
         {
-            "page_title": "Stock Levels - SORA ERP",
+            "page_title": "Stock Levels - Velldot ERP",
             "page_obj": page_obj,
             "products": page_obj.object_list,
             "search_query": query,
@@ -1048,7 +1048,7 @@ def report_stock_value(request):
         request,
         "inventory/report_stock_value.html",
         {
-            "page_title": "Stock Value - SORA ERP",
+            "page_title": "Stock Value - Velldot ERP",
             "rows": rows,
             "totals": totals,
             "search_query": query,
@@ -1066,7 +1066,7 @@ def report_low_stock(request):
         request,
         "inventory/report_low_stock.html",
         {
-            "page_title": "Low Stock Alerts - SORA ERP",
+            "page_title": "Low Stock Alerts - Velldot ERP",
             "rows": rows,
             "search_query": query,
             "category_filter": category,

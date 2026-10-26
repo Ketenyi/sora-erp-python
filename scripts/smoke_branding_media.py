@@ -76,7 +76,7 @@ try:
             .values_list("setting_value", flat=True)
             .first()
         )
-        check("global setting untouched", global_name == "SORA ERP", global_name)
+        check("global setting untouched", global_name == "Velldot ERP", global_name)
 
         response = client.get("/dashboard")
         body = response.content.decode()

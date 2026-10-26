@@ -39,6 +39,7 @@ from apps.helpdesk.models import (
     HelpdeskSetting,
     HelpdeskSlaPolicy,
     HelpdeskSurveyResponse,
+    HelpdeskTeamMember,
     TicketReply,
 )
 
@@ -142,16 +143,24 @@ def ensure_agent_pool() -> None:
         HelpdeskAgent.objects.bulk_create(rows, ignore_conflicts=True)
 
 
-def pick_agent() -> int | None:
+def pick_agent(team_id: int | None = None) -> int | None:
     """Return the next employee in round-robin order and advance the cursor."""
 
     with transaction.atomic():
         ensure_agent_pool()
-        agents = list(
-            HelpdeskAgent.objects.select_for_update()
-            .filter(is_active=True)
-            .order_by(F("last_assigned_at").asc(nulls_first=True), "id")
+        active_employee_ids = Employee.objects.filter(status="active").values_list(
+            "id", flat=True
         )
+        queryset = HelpdeskAgent.objects.select_for_update().filter(
+            is_active=True,
+            employee_id__in=active_employee_ids,
+        )
+        if team_id is not None:
+            member_ids = HelpdeskTeamMember.objects.filter(team_id=team_id).values_list(
+                "employee_id", flat=True
+            )
+            queryset = queryset.filter(employee_id__in=member_ids)
+        agents = list(queryset.order_by(F("last_assigned_at").asc(nulls_first=True), "id"))
         if not agents:
             return None
         agent = agents[0]
@@ -188,10 +197,28 @@ def apply_routing(ticket, subject: str, body: str, sender: str) -> dict:
             ticket.priority = rule.set_priority
         if rule.set_category:
             ticket.category = rule.set_category
+        if rule.team_id:
+            ticket.assigned_group_id = rule.team_id
+            if ticket.assigned_to and not HelpdeskTeamMember.objects.filter(
+                team_id=rule.team_id,
+                employee_id=ticket.assigned_to,
+            ).exists():
+                ticket.assigned_to = None
         if rule.assignee_id:
-            ticket.assigned_to = rule.assignee_id
+            if (
+                not rule.team_id
+                or HelpdeskTeamMember.objects.filter(
+                    team_id=rule.team_id,
+                    employee_id=rule.assignee_id,
+                ).exists()
+            ):
+                ticket.assigned_to = rule.assignee_id
+            else:
+                ticket.assigned_to = None
         elif rule.round_robin:
-            ticket.assigned_to = pick_agent()
+            ticket.assigned_to = pick_agent(
+                team_id=rule.team_id or ticket.assigned_group_id
+            )
         if not rule.notify_client:
             notify_client = False
         applied.append(rule)
@@ -200,7 +227,7 @@ def apply_routing(ticket, subject: str, body: str, sender: str) -> dict:
 
     setting = helpdesk_setting()
     if ticket.assigned_to is None and setting is not None and setting.auto_assign:
-        ticket.assigned_to = pick_agent()
+        ticket.assigned_to = pick_agent(team_id=ticket.assigned_group_id)
     if setting is not None and not setting.notify_client:
         notify_client = False
     return {"rules": applied, "notify_client": notify_client}
@@ -262,7 +289,7 @@ def _employee_name(employee_id) -> str:
 
 
 def _company_name() -> str:
-    return get_company_settings().get("company_name") or "SORA ERP"
+    return get_company_settings().get("company_name") or "Velldot ERP"
 
 
 def _mail_context(ticket, request=None, note: str = "") -> dict:

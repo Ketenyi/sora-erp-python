@@ -36,7 +36,7 @@ from apps.core.models import (
 )
 
 COMPANY_SETTINGS = {
-    "company_name": "SORA ERP",
+    "company_name": "Velldot ERP",
     "company_logo": "/static/uploads/logo_1775239899.png",
     "company_email": "info@sora.com",
     "company_phone": "+254 700 000 000",
@@ -288,7 +288,7 @@ class Command(BaseCommand):
             defaults={
                 "bank_name": "Equity Bank",
                 "branch": "Westlands",
-                "account_name": "SORA ERP Ltd",
+                "account_name": "Velldot ERP Ltd",
                 "swift_code": "EQBLKENA",
                 "is_default": 1,
                 "status": "active",

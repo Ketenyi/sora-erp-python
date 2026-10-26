@@ -8,10 +8,10 @@
 <style>
     .settings-nav { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px; }
     .settings-nav a { padding:8px 14px; border-radius:999px; border:1px solid #e2e8f0; background:#fff; color:#475569; font-size:12.5px; font-weight:600; text-decoration:none; }
-    .settings-nav a:hover { border-color: var(--brand, #FFD700); color:#0f172a; }
+    .settings-nav a:hover { border-color: var(--brand, #126EF5); color:#0f172a; }
     .check-row { display:flex; align-items:flex-start; gap:10px; padding:10px 0; border-bottom:1px dashed #eef2f6; font-size:13px; }
     .check-row:last-child { border-bottom:0; }
-    .check-row input[type="checkbox"] { margin-top:3px; width:16px; height:16px; accent-color: var(--brand, #FFD700); }
+    .check-row input[type="checkbox"] { margin-top:3px; width:16px; height:16px; accent-color: var(--brand, #126EF5); }
     .check-row small { display:block; color:#64748b; font-size:11.5px; margin-top:2px; }
     .policy-table td, .policy-table th { vertical-align:middle; }
     .policy-table input[type="number"] { max-width:130px; }
@@ -32,6 +32,7 @@
         <p>Shared-mailbox intake, priority SLAs, routing rules and the client satisfaction survey.</p>
     </div>
     <div class="page-actions">
+        <a href="/helpdesk/settings/teams" class="btn btn-secondary"><i class="fas fa-people-group"></i> Support teams</a>
         <a href="/helpdesk/settings/routing" class="btn btn-secondary"><i class="fas fa-route"></i> Routing rules</a>
         <a href="/helpdesk/dashboard" class="btn btn-secondary"><i class="fas fa-gauge-high"></i> Dashboard</a>
     </div>
@@ -42,6 +43,7 @@
     <a href="#sla"><i class="fas fa-stopwatch"></i> Priority SLAs</a>
     <a href="#survey"><i class="fas fa-star"></i> Satisfaction survey</a>
     <a href="#agents"><i class="fas fa-users"></i> Agent pool</a>
+    <a href="/helpdesk/settings/teams"><i class="fas fa-people-group"></i> Support teams</a>
 </div>
 
 {% if not setting.mailbox_identity %}
@@ -191,7 +193,7 @@
                             <tbody>
                                 {% for agent in agents %}
                                 <tr>
-                                    <td><input type="checkbox" name="agent_{{ agent.id }}" {% if agent.is_active %}checked{% endif %} style="width:16px;height:16px;accent-color:var(--brand,#FFD700);"></td>
+                                    <td><input type="checkbox" name="agent_{{ agent.id }}" {% if agent.is_active %}checked{% endif %} style="width:16px;height:16px;accent-color:var(--brand,#126EF5);"></td>
                                     <td><strong>{{ agent.name }}</strong>{% if not agent.is_current %} <span class="badge badge-secondary">Inactive employee</span>{% endif %}</td>
                                     <td class="text-muted">{{ agent.email|default:"&mdash;" }}</td>
                                     <td class="text-muted">{{ agent.last_assigned_at|date:"M d, H:i"|default:"Never" }}</td>

@@ -1,4 +1,4 @@
-"""Deployment packages for the SORA endpoint discovery agent.
+"""Deployment packages for the Velldot endpoint discovery agent.
 
 Every package embeds a single-use tenant bootstrap token, so downloads must be
 served over HTTPS with ``Cache-Control: no-store`` and the token rotated once
@@ -58,7 +58,7 @@ def package_config(
 
 
 LINUX_INSTALL = r"""#!/bin/sh
-# SORA ERP Asset Discovery Agent - Linux / systemd installer
+# Velldot ERP Asset Discovery Agent - Linux / systemd installer
 set -eu
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -98,7 +98,7 @@ install -m 600 "$HERE/sora-agent.json" "$CONFIG"
 
 cat > "$UNIT" <<EOF
 [Unit]
-Description=SORA ERP Asset Discovery Agent
+Description=Velldot ERP Asset Discovery Agent
 After=network-online.target
 Wants=network-online.target
 
@@ -120,10 +120,10 @@ EOF
 systemctl daemon-reload
 systemctl enable sora-asset-agent.service
 systemctl restart sora-asset-agent.service
-echo "SORA asset agent installed and started."
+echo "Velldot asset agent installed and started."
 """
 
-WINDOWS_INSTALL = r"""# SORA ERP Asset Discovery Agent - Windows installer (GPO / MSI / manual)
+WINDOWS_INSTALL = r"""# Velldot ERP Asset Discovery Agent - Windows installer (GPO / MSI / manual)
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
@@ -169,7 +169,7 @@ Copy-Item (Join-Path $here "sora-agent.json") $InstallDir -Force
 
 & icacls $InstallDir /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" | Out-Null
 
-$taskName = "SORA Asset Discovery Agent"
+$taskName = "Velldot Asset Discovery Agent"
 $arguments = '"{0}" --config "{1}" --daemon' -f (Join-Path $InstallDir "sora_asset_agent.py"), (Join-Path $InstallDir "sora-agent.json")
 Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
 $action = New-ScheduledTaskAction -Execute $pythonPath -Argument $arguments -WorkingDirectory $InstallDir
@@ -178,7 +178,7 @@ $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccou
 $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero)
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings | Out-Null
 Start-ScheduledTask -TaskName $taskName
-Write-Host "SORA asset agent installed and started as scheduled task '$taskName'."
+Write-Host "Velldot asset agent installed and started as scheduled task '$taskName'."
 """
 
 BUILD_MSI = r"""# Build a silent MSI for GPO / Intune deployment.
@@ -198,16 +198,16 @@ Write-Host "Built $Output - deploy with: msiexec /i $Output /qn"
 WXS_TEMPLATE = r"""<?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
-  <Package Name="SORA Asset Discovery Agent" Manufacturer="SORA ERP"
+  <Package Name="Velldot Asset Discovery Agent" Manufacturer="Velldot ERP"
            Version="$(var.Version)" UpgradeCode="7B1D2E4A-5C6F-4B8E-9C21-8F3A6D5E4C11">
-    <MajorUpgrade DowngradeErrorMessage="A newer SORA agent is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer Velldot agent is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="SORA" />
     </StandardDirectory>
 
-    <Feature Id="Agent" Title="SORA Asset Discovery Agent" Level="1">
+    <Feature Id="Agent" Title="Velldot Asset Discovery Agent" Level="1">
       <ComponentGroupRef Id="AgentFiles" />
     </Feature>
 
@@ -240,7 +240,7 @@ def readme_text(config: dict, platform: str) -> str:
             "3. systemctl status sora-asset-agent\n"
         )
         return (
-            "SORA ERP Asset Discovery Agent\n"
+            "Velldot ERP Asset Discovery Agent\n"
             "==============================\n\n"
             f"Workspace: {config.get('organization') or config.get('server_url')}\n"
             f"Token:     {token_prefix}... (single use)\n\n"
@@ -253,7 +253,7 @@ def readme_text(config: dict, platform: str) -> str:
             "inventory on the schedule defined in sora-agent.json.\n"
         )
     return (
-        "SORA ERP Asset Discovery Agent\n"
+        "Velldot ERP Asset Discovery Agent\n"
         "==============================\n\n"
         f"Workspace: {config.get('organization') or config.get('server_url')}\n"
         f"Token:     {token_prefix}... (single use)\n\n"
@@ -302,7 +302,7 @@ def linux_bootstrap_script(*, server_url: str, raw_token: str, platform: str = "
     token = raw_token.replace("'", "")
     return (
         "#!/bin/sh\n"
-        "# SORA ERP endpoint onboarding - one-line Linux bootstrap\n"
+        "# Velldot ERP endpoint onboarding - one-line Linux bootstrap\n"
         "set -eu\n"
         'if [ "$(id -u)" -ne 0 ]; then echo "Run with sudo." >&2; exit 1; fi\n'
         'command -v curl >/dev/null 2>&1 || { echo "curl is required." >&2; exit 1; }\n'

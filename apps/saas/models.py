@@ -1,4 +1,4 @@
-"""Control-plane models for SORA Cloud: tenants, licences, billing and settings."""
+"""Control-plane models for Velldot Cloud: tenants, licences, billing and settings."""
 
 from __future__ import annotations
 
@@ -122,7 +122,7 @@ class Tenant(models.Model):
     phone_number = models.CharField(max_length=50, blank=True)
     brand_name = models.CharField(max_length=255, blank=True)
     logo_url = models.CharField(max_length=500, blank=True)
-    primary_color = models.CharField(max_length=20, blank=True, default="#FFD700")
+    primary_color = models.CharField(max_length=20, blank=True, default="#126EF5")
     currency = models.CharField(max_length=10, default="KES")
     timezone_name = models.CharField(max_length=64, blank=True, default="Africa/Nairobi")
 
@@ -177,6 +177,14 @@ class Tenant(models.Model):
     @property
     def is_trial(self):
         return self.status == "trial" and self.effective_status == "trial"
+
+    @property
+    def has_active_paid_subscription(self):
+        return (
+            self.effective_status == "active"
+            and self.plan_id is not None
+            and not self.is_locked
+        )
 
     @property
     def trial_days_left(self):
@@ -273,11 +281,11 @@ class TenantDomain(models.Model):
 
     @property
     def verification_record_name(self):
-        return f"_sora-verification.{self.hostname}"
+        return f"_velldot-verification.{self.hostname}"
 
     @property
     def verification_record_value(self):
-        return f"sora-verify={self.verification_token}"
+        return f"velldot-verify={self.verification_token}"
 
     @property
     def is_verified(self):
@@ -446,7 +454,7 @@ class AnnouncementDismissal(models.Model):
 
 
 class PlatformSetting(models.Model):
-    """Zero-hardcoding global settings store for SORA Cloud."""
+    """Zero-hardcoding global settings store for Velldot Cloud."""
 
     key = models.CharField(max_length=100, unique=True)
     value = models.TextField(blank=True)
@@ -548,7 +556,7 @@ SALES_LEAD_STATUSES = [
 
 
 class SalesLead(models.Model):
-    """Public website enquiry feeding the SORA Cloud sales pipeline.
+    """Public website enquiry feeding the Velldot Cloud sales pipeline.
 
     Leads intentionally live on the control plane, not inside a tenant, because
     they exist before a workspace is provisioned.

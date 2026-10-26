@@ -42,7 +42,7 @@ urlpatterns = [
     path("billing/gateway/stripe/webhook/", views.stripe_webhook, name="stripe_webhook"),
     path("billing/gateway/mpesa/callback/", views.mpesa_callback, name="mpesa_callback"),
     path("announcements/<int:pk>/dismiss/", views.dismiss_announcement, name="dismiss_announcement"),
-    # SORA Cloud Control
+    # Velldot Cloud Control
     path("cloud/", views.cloud_dashboard, name="cloud_dashboard"),
     path("cloud/leads/", views.cloud_leads, name="cloud_leads"),
     path("cloud/leads/new/", views.cloud_lead_create, name="cloud_lead_create"),

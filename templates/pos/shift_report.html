@@ -64,7 +64,7 @@
     <div class="report-head">
         <div>
             <h1>Shift Balancing Report</h1>
-            <div class="muted">{{ company_name|default:"SORA ERP" }}{% if company.address %} &middot; {{ company.address }}{% endif %}</div>
+            <div class="muted">{{ company_name|default:"Velldot ERP" }}{% if company.address %} &middot; {{ company.address }}{% endif %}</div>
             <div class="muted" style="margin-top:6px;">
                 <strong>{{ session.session_number }}</strong> &middot; {{ session.terminal_name }}
                 &middot; <span class="badge badge-{{ session.status|status_class }}">{{ session.get_status_display }}</span>

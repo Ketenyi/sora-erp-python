@@ -9,6 +9,7 @@ from django import forms
 from django.forms import formset_factory
 
 from apps.core.models import BankAccount, Client, Invoice, Payment, Product
+from apps.core.services import document_defaults
 
 
 class StyledFormMixin:
@@ -36,11 +37,10 @@ class InvoiceForm(StyledFormMixin, forms.ModelForm):
         initial=date.today, widget=forms.DateInput(attrs={"type": "date"})
     )
     due_date = forms.DateField(
-        initial=date.today() + timedelta(days=30),
         widget=forms.DateInput(attrs={"type": "date"}),
     )
     payment_terms = forms.CharField(
-        required=False, initial="Net 30", label="Payment terms"
+        required=False, label="Payment terms"
     )
     lpo_number = forms.CharField(required=False, label="LPO number")
     discount_amount = forms.DecimalField(
@@ -52,7 +52,6 @@ class InvoiceForm(StyledFormMixin, forms.ModelForm):
     )
     tax_rate = forms.DecimalField(
         min_value=Decimal("0"),
-        initial=Decimal("16"),
         max_digits=5,
         decimal_places=2,
         label="Tax rate (%)",
@@ -77,9 +76,19 @@ class InvoiceForm(StyledFormMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if not self.instance.pk:
+        defaults = document_defaults()
+        if not self.is_bound and not self.initial.get("due_date"):
+            issue_date = self.initial.get("invoice_date") or date.today()
+            self.fields["due_date"].initial = issue_date + timedelta(
+                days=defaults["invoice_due_days"]
+            )
+        if not self.is_bound and not self.instance.pk:
             self.fields["status"].initial = "sent"
-        else:
+            if "tax_rate" not in self.initial:
+                self.fields["tax_rate"].initial = defaults["tax_rate"]
+            if not self.initial.get("payment_terms"):
+                self.fields["payment_terms"].initial = defaults["payment_terms"]
+        elif self.instance.pk:
             taxable = (self.instance.subtotal or Decimal("0")) - (
                 self.instance.discount_amount or Decimal("0")
             )

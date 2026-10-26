@@ -1,6 +1,6 @@
 {% extends "saas/cloud/base.html" %}
 
-{% block title %}Edit {{ plan.name }} — SORA Cloud{% endblock %}
+{% block title %}Edit {{ plan.name }} — Velldot Cloud{% endblock %}
 {% block crumb %}Plans / {{ plan.name }}{% endblock %}
 
 {% block topbar_actions %}
@@ -10,7 +10,7 @@
 {% block content %}
 <div class="cloud-page-head">
     <h1>Edit {{ plan.name }}</h1>
-    <p>Prices, seat limits, included modules and the features shown on the public pricing page.</p>
+    <p>Bundle rates are calculated from included module prices per active workspace user. Choose modules, seat limits and public features here.</p>
 </div>
 
 {% if form.non_field_errors %}
@@ -45,20 +45,13 @@
                         {{ form.description.errors }}
                     </div>
                     <div class="cloud-form-field">
-                        <label for="{{ form.monthly_price.id_for_label }}">Monthly price</label>
-                        {{ form.monthly_price }}
-                        {{ form.monthly_price.errors }}
-                    </div>
-                    <div class="cloud-form-field">
-                        <label for="{{ form.yearly_price.id_for_label }}">Yearly price</label>
-                        {{ form.yearly_price }}
-                        {{ form.yearly_price.errors }}
-                    </div>
-                    <div class="cloud-form-field">
                         <label for="{{ form.max_users.id_for_label }}">Seat limit</label>
                         {{ form.max_users }}
                         <span class="helptext">{{ form.max_users.help_text }}</span>
                         {{ form.max_users.errors }}
+                    </div>
+                    <div class="cloud-form-field span-2">
+                        <span class="helptext">The per-user monthly rate is the sum of included module rates. Annual renewal is billed at 10 monthly payments per active user.</span>
                     </div>
                     <div class="cloud-form-field" style="display:flex;flex-direction:column;justify-content:flex-end;gap:7px;">
                         <label style="display:flex;align-items:center;gap:7px;">{{ form.is_public }} Visible publicly</label>

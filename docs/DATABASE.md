@@ -8,7 +8,7 @@
 | Cluster | dedicated data directory, port **5433** |
 | Database | `sora_erp` |
 | Size | ~20 MB with demo data |
-| Tables | 163 (155 legacy SORA tables + 8 Django framework tables) |
+| Tables | 163 (155 legacy Velldot tables + 8 Django framework tables) |
 | Indexes | 585 (copied from the legacy schema metadata) |
 | Foreign keys | **5**, all inside Django framework tables (`auth_*`, `django_admin_log`) |
 | DB views | none created yet |
@@ -257,7 +257,7 @@ expensive.
 
    ```lisp
    LOAD DATABASE
-        FROM mysql://user:pass@127.0.0.1/sora
+        FROM mysql://user:pass@127.0.0.1/Velldot
         INTO postgresql://sora:pass@127.0.0.1:5433/sora_erp
    WITH include drop, create tables, create indexes, reset sequences,
         workers = 4, concurrency = 2
@@ -282,7 +282,7 @@ expensive.
 Development:
 
 ```bat
-"C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" -h 127.0.0.1 -p 5433 -U sora -Fc -d sora_erp -f sora_erp.dump
+"C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" -h 127.0.0.1 -p 5433 -U Velldot -Fc -d sora_erp -f sora_erp.dump
 ```
 
 Production:

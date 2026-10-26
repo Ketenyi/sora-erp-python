@@ -1,4 +1,4 @@
-# SORA ERP (Django + PostgreSQL)
+# Velldot ERP (Django + PostgreSQL)
 
 Python/Django port of the legacy PHP SORA ERP in `C:\xampp1\htdocs\SORA`. The port keeps the legacy data model (155 models, original table names) and rebuilds the UI, access control and workflows in Django.
 
@@ -49,9 +49,24 @@ Change these before exposing the app outside your machine.
 | Accounts | `/accounts/` | Chart of accounts, journals, ledger, trial balance |
 | Inventory | `/inventory/` | Products, categories, stock movements |
 | Purchasing | `/purchasing/` | Purchase orders, goods receipts, supplier bills |
+| Helpdesk | `/helpdesk/` | ITSM team queues, impact/urgency triage, priority SLAs, routing, client updates and surveys |
 | HR | `/hr/` | Employees, leave, attendance, payroll, performance, recruitment |
 | Settings | `/settings/` | Company, users, roles, multi-role manager, email, integrations, system info |
 | Admin console | `/admin/` | System-wide overview, audit trail, module counts |
+
+Helpdesk calculates a ticket's default priority from its impact and urgency:
+
+| Impact \ Urgency | High | Medium | Low |
+| --- | --- | --- | --- |
+| High | Critical | High | Medium |
+| Medium | High | Medium | Low |
+| Low | Medium | Low | Low |
+
+Agents can explicitly override the calculated priority. Changing triage
+recalculates the priority and SLA deadlines unless an override is supplied.
+Helpdesk administrators can configure support teams and membership; team
+assignment limits automatic round-robin assignment to active team members,
+including mailbox routing rules.
 
 ## Common commands
 

@@ -493,7 +493,7 @@ def dashboard(request):
         request,
         "hr/dashboard.html",
         {
-            "page_title": "HR Dashboard - SORA ERP",
+            "page_title": "HR Dashboard - Velldot ERP",
             "stats": stats,
             "birthdays": birthdays,
             "anniversaries": anniversaries,
@@ -552,7 +552,7 @@ def employee_list(request):
         request,
         "hr/employees.html",
         {
-            "page_title": "Employees - SORA ERP",
+            "page_title": "Employees - Velldot ERP",
             "page_obj": page_obj,
             "employees": page_obj.object_list,
             "departments": sorted(_departments_map().values(), key=lambda d: d.department_name),
@@ -592,7 +592,7 @@ def employee_create(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "New Employee - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "New Employee - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -619,7 +619,7 @@ def employee_view(request, id):
     for balance in balances:
         leave_type = leave_types.get(balance.leave_type_id)
         balance.type_name = getattr(leave_type, "leave_name", "Leave")
-        balance.color = getattr(leave_type, "color", "#FFD700")
+        balance.color = getattr(leave_type, "color", "#126EF5")
     reports = Employee.objects.filter(reports_to=employee.id).only(
         "id", "first_name", "last_name", "job_title"
     )[:10]
@@ -633,7 +633,7 @@ def employee_view(request, id):
         request,
         "hr/employee_view.html",
         {
-            "page_title": f"{employee.first_name} {employee.last_name} - SORA ERP",
+            "page_title": f"{employee.first_name} {employee.last_name} - Velldot ERP",
             "employee": employee,
             "department": department,
             "position": position,
@@ -667,7 +667,7 @@ def employee_edit(request, id):
         request,
         "hr/form_page.html",
         {
-            "page_title": "Edit Employee - SORA ERP",
+            "page_title": "Edit Employee - Velldot ERP",
             "form": form,
             "employee": employee,
             "is_edit": True,
@@ -764,7 +764,7 @@ def department_list(request):
         request,
         "hr/departments.html",
         {
-            "page_title": "Departments - SORA ERP",
+            "page_title": "Departments - Velldot ERP",
             "departments": departments,
             "search_query": query,
             "status_filter": status_filter,
@@ -790,7 +790,7 @@ def department_create(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "New Department - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "New Department - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -812,7 +812,7 @@ def department_edit(request, id):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "Edit Department - SORA ERP", "form": form, "department": department, "is_edit": True},
+        {"page_title": "Edit Department - Velldot ERP", "form": form, "department": department, "is_edit": True},
     )
 
 
@@ -862,7 +862,7 @@ def position_list(request):
         request,
         "hr/positions.html",
         {
-            "page_title": "Positions - SORA ERP",
+            "page_title": "Positions - Velldot ERP",
             "positions": positions,
             "search_query": query,
             "status_filter": status_filter,
@@ -888,7 +888,7 @@ def position_create(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "New Position - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "New Position - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -910,7 +910,7 @@ def position_edit(request, id):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "Edit Position - SORA ERP", "form": form, "position": position, "is_edit": True},
+        {"page_title": "Edit Position - Velldot ERP", "form": form, "position": position, "is_edit": True},
     )
 
 
@@ -1001,7 +1001,7 @@ def attendance_index(request):
         request,
         "hr/attendance.html",
         {
-            "page_title": "Attendance - SORA ERP",
+            "page_title": "Attendance - Velldot ERP",
             "rows": rows,
             "selected_date": selected_date,
             "department_filter": department_filter,
@@ -1047,7 +1047,7 @@ def attendance_my_time(request):
         request,
         "hr/attendance_my_time.html",
         {
-            "page_title": "My Attendance - SORA ERP",
+            "page_title": "My Attendance - Velldot ERP",
             "employee": employee,
             "records": records,
             "totals": totals,
@@ -1114,7 +1114,7 @@ def attendance_summary(request):
         request,
         "hr/attendance_summary.html",
         {
-            "page_title": "Attendance Summary - SORA ERP",
+            "page_title": "Attendance Summary - Velldot ERP",
             "rows": rows,
             "month": month,
             "year": year,
@@ -1198,7 +1198,7 @@ def employee_dashboard(request):
         return render(
             request,
             "hr/employee_dashboard.html",
-            {"page_title": "My Dashboard - SORA ERP", "employee": None},
+            {"page_title": "My Dashboard - Velldot ERP", "employee": None},
         )
     today = timezone.localdate()
     year = today.year
@@ -1208,7 +1208,7 @@ def employee_dashboard(request):
     for balance in balances:
         leave_type = leave_types.get(balance.leave_type_id)
         balance.type_name = getattr(leave_type, "leave_name", "Leave")
-        balance.color = getattr(leave_type, "color", "#FFD700")
+        balance.color = getattr(leave_type, "color", "#126EF5")
     pending = list(LeaveRequest.objects.filter(employee_id=employee.id, status="pending"))
     approved_days = (
         LeaveRequest.objects.filter(
@@ -1237,7 +1237,7 @@ def employee_dashboard(request):
         request,
         "hr/employee_dashboard.html",
         {
-            "page_title": "My Dashboard - SORA ERP",
+            "page_title": "My Dashboard - Velldot ERP",
             "employee": employee,
             "balances": balances,
             "pending_count": len(pending),
@@ -1294,7 +1294,7 @@ def leave_index(request):
         request,
         "hr/leave.html",
         {
-            "page_title": "Leave Management - SORA ERP",
+            "page_title": "Leave Management - Velldot ERP",
             "stats": {
                 "pending": pending,
                 "approved_this_month": approved_this_month,
@@ -1363,7 +1363,7 @@ def leave_request(request):
         request,
         "hr/form_page.html",
         {
-            "page_title": "Request Leave - SORA ERP",
+            "page_title": "Request Leave - Velldot ERP",
             "form": form,
             "can_select_employee": access.is_hr_admin or access.is_admin,
             "hide_employee": not (access.is_hr_admin or access.is_admin),
@@ -1396,7 +1396,7 @@ def leave_my_requests(request):
         request,
         "hr/leave_my_requests.html",
         {
-            "page_title": "My Leave - SORA ERP",
+            "page_title": "My Leave - Velldot ERP",
             "page_obj": page_obj,
             "leaves": page_obj.object_list,
             "status_filter": status_filter,
@@ -1428,7 +1428,7 @@ def leave_pending(request):
     return render(
         request,
         "hr/leave_pending.html",
-        {"page_title": "Pending Leave - SORA ERP", "leaves": leaves},
+        {"page_title": "Pending Leave - Velldot ERP", "leaves": leaves},
     )
 
 
@@ -1457,7 +1457,7 @@ def leave_view(request, id):
         request,
         "hr/leave_view.html",
         {
-            "page_title": "Leave Request - SORA ERP",
+            "page_title": "Leave Request - Velldot ERP",
             "leave": leave,
             "leave_type": leave_type,
             "approver": approver,
@@ -1595,7 +1595,7 @@ def leave_calendar(request):
     leave_types = _leave_types_map()
     for leave in leaves:
         leave.type_name = getattr(leave_types.get(leave.leave_type_id), "leave_name", "Leave")
-        leave.color = getattr(leave_types.get(leave.leave_type_id), "color", "#FFD700")
+        leave.color = getattr(leave_types.get(leave.leave_type_id), "color", "#126EF5")
     weeks = []
     for week in calendar.Calendar(firstweekday=0).monthdatescalendar(year, month):
         days = []
@@ -1615,7 +1615,7 @@ def leave_calendar(request):
         request,
         "hr/leave_calendar.html",
         {
-            "page_title": "Leave Calendar - SORA ERP",
+            "page_title": "Leave Calendar - Velldot ERP",
             "weeks": weeks,
             "month": month,
             "year": year,
@@ -1651,14 +1651,14 @@ def leave_balance(request):
     for balance in balances:
         leave_type = leave_types.get(balance.leave_type_id)
         balance.type_name = getattr(leave_type, "leave_name", "Leave")
-        balance.color = getattr(leave_type, "color", "#FFD700")
+        balance.color = getattr(leave_type, "color", "#126EF5")
         balance.used = balance.used_days or Decimal("0")
     can_select = access.is_hr_admin or access.is_admin or access.is_hr_viewer
     return render(
         request,
         "hr/leave_balance.html",
         {
-            "page_title": "Leave Balance - SORA ERP",
+            "page_title": "Leave Balance - Velldot ERP",
             "employee": employee,
             "balances": balances,
             "year": year,
@@ -1685,7 +1685,7 @@ def leave_types(request):
     return render(
         request,
         "hr/leave_types.html",
-        {"page_title": "Leave Types - SORA ERP", "leave_types": types},
+        {"page_title": "Leave Types - Velldot ERP", "leave_types": types},
     )
 
 
@@ -1708,7 +1708,7 @@ def leave_type_create(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "New Leave Type - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "New Leave Type - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -1731,7 +1731,7 @@ def leave_type_edit(request, id):
         request,
         "hr/form_page.html",
         {
-            "page_title": "Edit Leave Type - SORA ERP",
+            "page_title": "Edit Leave Type - Velldot ERP",
             "form": form,
             "leave_type": leave_type,
             "is_edit": True,
@@ -1788,7 +1788,7 @@ def overtime_index(request):
         request,
         "hr/overtime.html",
         {
-            "page_title": "Overtime - SORA ERP",
+            "page_title": "Overtime - Velldot ERP",
             "page_obj": page_obj,
             "requests": page_obj.object_list,
             "form": form,
@@ -1824,7 +1824,7 @@ def pending_overtime(request):
         request,
         "hr/overtime_pending.html",
         {
-            "page_title": "Pending Overtime - SORA ERP",
+            "page_title": "Pending Overtime - Velldot ERP",
             "requests": requests,
             "leave_types": LeaveType.objects.filter(status="active").order_by("leave_name"),
         },
@@ -1924,7 +1924,7 @@ def approvers(request):
     return render(
         request,
         "hr/approvers.html",
-        {"page_title": "Leave Approvers - SORA ERP", "approvers": rows},
+        {"page_title": "Leave Approvers - Velldot ERP", "approvers": rows},
     )
 
 
@@ -1945,7 +1945,7 @@ def approver_create(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "New Approver - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "New Approver - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -1967,7 +1967,7 @@ def approver_edit(request, id):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "Edit Approver - SORA ERP", "form": form, "approver": approver, "is_edit": True},
+        {"page_title": "Edit Approver - Velldot ERP", "form": form, "approver": approver, "is_edit": True},
     )
 
 
@@ -2030,7 +2030,7 @@ def performance_index(request):
         request,
         "hr/performance.html",
         {
-            "page_title": "Performance - SORA ERP",
+            "page_title": "Performance - Velldot ERP",
             "page_obj": page_obj,
             "reviews": reviews,
             "stats": stats,
@@ -2062,7 +2062,7 @@ def performance_create(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "New Performance Review - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "New Performance Review - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -2117,7 +2117,7 @@ def performance_view(request, id):
         request,
         "hr/performance_view.html",
         {
-            "page_title": "Performance Review - SORA ERP",
+            "page_title": "Performance Review - Velldot ERP",
             "review": review,
             "employee_row": employee_row,
             "reviewer": reviewer,
@@ -2176,7 +2176,7 @@ def goals(request):
         request,
         "hr/goals.html",
         {
-            "page_title": "Goals & KPIs - SORA ERP",
+            "page_title": "Goals & KPIs - Velldot ERP",
             "page_obj": page_obj,
             "goals": goal_rows,
             "status_filter": status_filter,
@@ -2218,7 +2218,7 @@ def goal_create(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "New Goal - SORA ERP", "form": form},
+        {"page_title": "New Goal - Velldot ERP", "form": form},
     )
 
 
@@ -2284,7 +2284,7 @@ def feedback(request):
         request,
         "hr/feedback.html",
         {
-            "page_title": "Feedback - SORA ERP",
+            "page_title": "Feedback - Velldot ERP",
             "page_obj": page_obj,
             "feedback_rows": rows,
             "form": form,
@@ -2351,7 +2351,7 @@ def recruitment_jobs(request):
         request,
         "hr/recruitment_jobs.html",
         {
-            "page_title": "Job Openings - SORA ERP",
+            "page_title": "Job Openings - Velldot ERP",
             "page_obj": page_obj,
             "postings": postings,
             "stats": stats,
@@ -2381,7 +2381,7 @@ def recruitment_job_create(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "New Job Opening - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "New Job Opening - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -2432,7 +2432,7 @@ def recruitment_job_edit(request, id):
         request,
         "hr/form_page.html",
         {
-            "page_title": "Edit Job Opening - SORA ERP",
+            "page_title": "Edit Job Opening - Velldot ERP",
             "form": form,
             "posting": posting,
             "is_edit": True,
@@ -2493,7 +2493,7 @@ def recruitment_candidates(request):
         request,
         "hr/candidates.html",
         {
-            "page_title": "Candidates - SORA ERP",
+            "page_title": "Candidates - Velldot ERP",
             "page_obj": page_obj,
             "candidates": candidates,
             "funnel": funnel,
@@ -2531,7 +2531,7 @@ def recruitment_candidate_create(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "New Candidate - SORA ERP", "form": form},
+        {"page_title": "New Candidate - Velldot ERP", "form": form},
     )
 
 
@@ -2633,7 +2633,7 @@ def recruitment_interviews(request):
         request,
         "hr/interviews.html",
         {
-            "page_title": "Interviews - SORA ERP",
+            "page_title": "Interviews - Velldot ERP",
             "page_obj": page_obj,
             "interviews": interviews,
             "status_filter": status_filter,
@@ -2674,7 +2674,7 @@ def recruitment_interview_create(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "Schedule Interview - SORA ERP", "form": form},
+        {"page_title": "Schedule Interview - Velldot ERP", "form": form},
     )
 
 
@@ -2704,7 +2704,7 @@ def recruitment_interview_view(request, id):
         request,
         "hr/interview_view.html",
         {
-            "page_title": "Interview - SORA ERP",
+            "page_title": "Interview - Velldot ERP",
             "interview": interview,
             "candidate": candidate,
             "posting": posting,
@@ -2851,7 +2851,7 @@ def payroll_index(request):
         request,
         "hr/payroll.html",
         {
-            "page_title": "Payroll - SORA ERP",
+            "page_title": "Payroll - Velldot ERP",
             "periods": periods,
             "stats": stats,
             "can_manage": access.is_hr_admin or access.is_admin,
@@ -2890,7 +2890,7 @@ def payroll_create_period(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "New Payroll Period - SORA ERP", "form": form},
+        {"page_title": "New Payroll Period - Velldot ERP", "form": form},
     )
 
 
@@ -2913,7 +2913,7 @@ def payroll_process(request, id):
         request,
         "hr/payroll_process.html",
         {
-            "page_title": f"Process {period.period_name} - SORA ERP",
+            "page_title": f"Process {period.period_name} - Velldot ERP",
             "period": period,
             "employees": employees,
             "employee_count": len(employees),
@@ -2958,7 +2958,7 @@ def payroll_view(request, id):
         request,
         "hr/payroll_view.html",
         {
-            "page_title": f"Payroll {period.period_name} - SORA ERP",
+            "page_title": f"Payroll {period.period_name} - Velldot ERP",
             "period": period,
             "items": items,
             "can_approve": period.status == "processing" and (access.is_hr_admin or access.is_admin),
@@ -3078,7 +3078,7 @@ def recognition_index(request):
         request,
         "hr/recognition.html",
         {
-            "page_title": "Recognition - SORA ERP",
+            "page_title": "Recognition - Velldot ERP",
             "awards": awards,
             "stats": stats,
             "can_give": _employee_for_user(request.user) is not None,
@@ -3105,7 +3105,7 @@ def recognition_badges(request):
         request,
         "hr/recognition_badges.html",
         {
-            "page_title": "Recognition Badges - SORA ERP",
+            "page_title": "Recognition Badges - Velldot ERP",
             "badges": badges,
             "can_give": _employee_for_user(request.user) is not None,
             "access": access,
@@ -3144,7 +3144,7 @@ def recognition_give(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "Give Recognition - SORA ERP", "form": form},
+        {"page_title": "Give Recognition - Velldot ERP", "form": form},
     )
 
 
@@ -3182,7 +3182,7 @@ def recognition_leaderboard(request):
         request,
         "hr/recognition_leaderboard.html",
         {
-            "page_title": "Recognition Leaderboard - SORA ERP",
+            "page_title": "Recognition Leaderboard - Velldot ERP",
             "rows": rows,
             "year": year,
             "years": range(today.year - 2, today.year + 1),
@@ -3229,7 +3229,7 @@ def wellness_index(request):
         request,
         "hr/wellness.html",
         {
-            "page_title": "Wellness - SORA ERP",
+            "page_title": "Wellness - Velldot ERP",
             "employee": employee,
             "latest": latest,
             "records": records,
@@ -3273,7 +3273,7 @@ def wellness_checkin(request):
         request,
         "hr/form_page.html",
         {
-            "page_title": "Wellness Check-in - SORA ERP",
+            "page_title": "Wellness Check-in - Velldot ERP",
             "form": form,
             "existing": existing,
             "today": today,
@@ -3361,7 +3361,7 @@ def wellness_team(request):
         request,
         "hr/wellness_team.html",
         {
-            "page_title": "Team Wellness - SORA ERP",
+            "page_title": "Team Wellness - Velldot ERP",
             "comparison": comparison,
             "at_risk": at_risk,
             "participation": participation,
@@ -3405,7 +3405,7 @@ def training_index(request):
         request,
         "hr/training.html",
         {
-            "page_title": "Training - SORA ERP",
+            "page_title": "Training - Velldot ERP",
             "programs": programs,
             "stats": stats,
             "employee": employee,
@@ -3432,7 +3432,7 @@ def training_create(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "New Training Programme - SORA ERP", "form": form},
+        {"page_title": "New Training Programme - Velldot ERP", "form": form},
     )
 
 
@@ -3461,7 +3461,7 @@ def training_my(request):
     return render(
         request,
         "hr/training_my.html",
-        {"page_title": "My Trainings - SORA ERP", "rows": rows},
+        {"page_title": "My Trainings - Velldot ERP", "rows": rows},
     )
 
 
@@ -3560,7 +3560,7 @@ def succession_index(request):
         request,
         "hr/succession.html",
         {
-            "page_title": "Succession Planning - SORA ERP",
+            "page_title": "Succession Planning - Velldot ERP",
             "plans": plans,
             "stats": stats,
             "can_manage": access.is_hr_admin or access.is_admin,
@@ -3601,7 +3601,7 @@ def succession_create(request):
     return render(
         request,
         "hr/form_page.html",
-        {"page_title": "New Succession Plan - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "New Succession Plan - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -3630,7 +3630,7 @@ def succession_edit(request, id):
         request,
         "hr/form_page.html",
         {
-            "page_title": "Edit Succession Plan - SORA ERP",
+            "page_title": "Edit Succession Plan - Velldot ERP",
             "form": form,
             "plan": plan,
             "is_edit": True,
@@ -3660,7 +3660,7 @@ def succession_view(request, id):
         request,
         "hr/succession_view.html",
         {
-            "page_title": "Succession Plan - SORA ERP",
+            "page_title": "Succession Plan - Velldot ERP",
             "plan": plan,
             "position": position,
             "holder": holder,
@@ -3749,7 +3749,7 @@ def analytics_index(request):
         request,
         "hr/analytics.html",
         {
-            "page_title": "HR Analytics - SORA ERP",
+            "page_title": "HR Analytics - Velldot ERP",
             "year": year,
             "years": range(today.year - 3, today.year + 1),
             "stats": {
@@ -4069,7 +4069,7 @@ def reports_index(request):
     return render(
         request,
         "hr/reports.html",
-        {"page_title": "HR Reports - SORA ERP", "stats": stats, "types": _accepted_report_types()},
+        {"page_title": "HR Reports - Velldot ERP", "stats": stats, "types": _accepted_report_types()},
     )
 
 
@@ -4086,7 +4086,7 @@ def _report_page(request, report_type):
         request,
         "hr/report_table.html",
         {
-            "page_title": f"{_accepted_report_types()[report_type]} Report - SORA ERP",
+            "page_title": f"{_accepted_report_types()[report_type]} Report - Velldot ERP",
             "report_type": report_type,
             "report_title": _accepted_report_types()[report_type],
             "headers": headers,

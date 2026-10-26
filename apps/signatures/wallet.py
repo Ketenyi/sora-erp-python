@@ -293,7 +293,7 @@ def _apple_pass_json(pass_record: WalletPass, design: WalletDesign, base: str) -
         "logoText": design.logo_text or organization,
         "foregroundColor": _hex_css(design.foreground_color, "#FFFFFF"),
         "backgroundColor": _hex_css(design.background_color, "#0F172A"),
-        "labelColor": _hex_css(design.label_color, "#FFD700"),
+        "labelColor": _hex_css(design.label_color, "#126EF5"),
         "groupingIdentifier": f"sora-{assignment.tenant_id}",
         "userInfo": {"employee": employee.employee_code, "tenant": assignment.tenant_id},
         "voided": pass_record.status == "voided",

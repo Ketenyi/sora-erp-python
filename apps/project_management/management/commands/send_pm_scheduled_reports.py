@@ -112,7 +112,7 @@ class Command(BaseCommand):
             csv_content = _csv_content(result)
             pdf_content = report_pdf(
                 report.name,
-                f"SORA ERP · {result['dataset_label']}",
+                f"Velldot ERP · {result['dataset_label']}",
                 [result["dimension_label"], result["metric_label"], "% of max"],
                 [
                     [row["label"], f"{row['value']:,.2f}", f"{row['percent']}%"]
@@ -122,7 +122,7 @@ class Command(BaseCommand):
             )
             body = (
                 f"Hello,\n\nPlease find attached the scheduled PM report “{report.name}”.\n\n"
-                f"{_filters_text(result)}\n\nRegards,\nSORA ERP"
+                f"{_filters_text(result)}\n\nRegards,\nVelldot ERP"
             )
 
             if options["dry_run"]:
@@ -135,7 +135,7 @@ class Command(BaseCommand):
             delivered = 0
             for recipient in recipients:
                 ok, error = send_pm_email(
-                    subject=f"SORA PM report · {report.name}",
+                    subject=f"Velldot PM report · {report.name}",
                     body=body,
                     recipient=recipient,
                     attachments=[

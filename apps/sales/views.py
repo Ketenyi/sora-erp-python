@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncMonth
@@ -16,11 +19,29 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
-from apps.core.models import Client, Invoice, InvoiceItem, Payment, Product, Quote, QuoteItem
+from apps.core.audit import log_audit
+from apps.core.document_pdf import pdf_response, quotation_pdf
+from apps.core.mail import MailNotConfigured, send_template_email
+from apps.core.models import (
+    BankAccount,
+    Client,
+    Invoice,
+    InvoiceItem,
+    Payment,
+    Product,
+    Quote,
+    QuoteItem,
+)
 from apps.core.permissions import get_access, module_access_required
-from apps.core.services import next_sequence
+from apps.core.services import (
+    document_defaults,
+    get_company_settings,
+    get_currency_symbol,
+    next_sequence,
+)
 from apps.sales.forms import QuoteForm, QuoteItemFormSet
 
+logger = logging.getLogger(__name__)
 PAGE_SIZE = 15
 QUOTE_STATUSES = [
     ("draft", "Draft"),
@@ -49,6 +70,27 @@ def _client_names(ids):
         client.id: client
         for client in Client.objects.filter(id__in={i for i in ids if i})
     }
+
+
+def _quote_document(quote):
+    items = list(QuoteItem.objects.filter(quote_id=quote.id).order_by("id"))
+    client = Client.objects.filter(pk=quote.client_id).first()
+    bank = (
+        BankAccount.objects.filter(pk=quote.bank_account_id).first()
+        if quote.bank_account_id
+        else None
+    )
+    settings_values = get_company_settings()
+    content = quotation_pdf(quote, items, client, bank, settings_values)
+    return content, client, settings_values
+
+
+def _valid_recipient(value: str) -> str:
+    recipient = (value or "").strip()
+    if not recipient:
+        raise ValidationError("The client has no email address.")
+    validate_email(recipient)
+    return recipient
 
 
 def _quote_context(request, queryset):
@@ -114,7 +156,7 @@ def dashboard(request):
         request,
         "sales/dashboard.html",
         {
-            "page_title": "Sales Dashboard - SORA ERP",
+            "page_title": "Sales Dashboard - Velldot ERP",
             "stats": stats,
             "recent_quotes": recent,
             "clients": clients,
@@ -129,7 +171,7 @@ def dashboard(request):
 def quote_list(request):
     quotes, _ = _scoped_quotes(request)
     context = _quote_context(request, quotes)
-    context["page_title"] = "Quotes - SORA ERP"
+    context["page_title"] = "Quotes - Velldot ERP"
     return render(request, "sales/quotes.html", context)
 
 
@@ -172,7 +214,7 @@ def _tax_rate_from(quote):
     taxable = (quote.subtotal or Decimal("0")) - (quote.discount_amount or Decimal("0"))
     if taxable and quote.tax_amount:
         return (quote.tax_amount / taxable * 100).quantize(Decimal("0.01"))
-    return Decimal("16")
+    return document_defaults()["tax_rate"]
 
 
 def _products_json():
@@ -278,7 +320,7 @@ def quote_create(request):
         request,
         "sales/quote_form.html",
         {
-            "page_title": "Create Quote - SORA ERP",
+            "page_title": "Create Quote - Velldot ERP",
             "form": form,
             "formset": formset,
             "products_json": _products_json(),
@@ -342,7 +384,7 @@ def quote_edit(request, pk):
         request,
         "sales/quote_form.html",
         {
-            "page_title": f"Edit {quote.quote_number} - SORA ERP",
+            "page_title": f"Edit {quote.quote_number} - Velldot ERP",
             "form": form,
             "formset": formset,
             "products_json": _products_json(),
@@ -368,7 +410,7 @@ def quote_view(request, pk):
         request,
         "sales/quote_view.html",
         {
-            "page_title": f"{quote.quote_number} - SORA ERP",
+            "page_title": f"{quote.quote_number} - Velldot ERP",
             "quote": quote,
             "items": items,
             "client": client,
@@ -383,6 +425,113 @@ def quote_view(request, pk):
             "can_delete": access.can("sales", "delete"),
         },
     )
+
+
+@login_required
+@module_access_required("sales")
+def quote_pdf(request, pk):
+    quotes, _ = _scoped_quotes(request)
+    quote = get_object_or_404(quotes, pk=pk)
+    content, _, _ = _quote_document(quote)
+    log_audit(
+        "quote_pdf_downloaded",
+        table="quotes",
+        record_id=quote.id,
+        user_id=request.user.id,
+        new={"number": quote.quote_number},
+        request=request,
+    )
+    return pdf_response(content, f"Quotation-{quote.quote_number}.pdf")
+
+
+@login_required
+@module_access_required("sales")
+def quote_send(request, pk):
+    if request.method != "POST":
+        return redirect(f"/sales/quotes/view/{pk}")
+    quotes, access = _scoped_quotes(request)
+    quote = get_object_or_404(quotes, pk=pk)
+    can_manage = (
+        access.is_sales_admin
+        or quote.created_by == request.user.id
+        or quote.assigned_to == request.user.id
+    )
+    if not can_manage or not access.can("sales", "edit"):
+        messages.error(request, "You do not have permission to email this quotation.")
+        return redirect(f"/sales/quotes/view/{quote.id}")
+    if quote.status in {"converted", "rejected", "expired"}:
+        messages.error(request, "Only draft, sent or approved quotations can be emailed.")
+        return redirect(f"/sales/quotes/view/{quote.id}")
+
+    client = Client.objects.filter(pk=quote.client_id).first()
+    try:
+        recipient = _valid_recipient(client.email if client else "")
+    except ValidationError:
+        messages.error(request, "Add a valid email address to the client first.")
+        return redirect(f"/sales/quotes/view/{quote.id}")
+
+    content, _, settings_values = _quote_document(quote)
+    currency = get_currency_symbol(settings_values)
+    context = {
+        "quote_number": quote.quote_number,
+        "client_name": (client.contact_person or client.company_name) if client else "",
+        "company_name": settings_values.get("company_name", ""),
+        "total_amount": f"{currency} {quote.total_amount:,.2f}",
+        "valid_until": quote.valid_until.strftime("%d %b %Y") if quote.valid_until else "",
+    }
+    previous_status = quote.status
+    try:
+        sent = send_template_email(
+            "sales",
+            "quote_sent",
+            context,
+            [recipient],
+            default_subject=f"Quotation {quote.quote_number}",
+            default_body=(
+                f"Dear {context['client_name']},\n\n"
+                f"Please find attached quotation {quote.quote_number} for "
+                f"{context['total_amount']}.\n\nKind regards,\n{context['company_name']}"
+            ),
+            attachments=[
+                (f"Quotation-{quote.quote_number}.pdf", content, "application/pdf")
+            ],
+        )
+    except MailNotConfigured:
+        messages.error(
+            request,
+            "Email is not configured. Connect a sender identity under Settings → Email identities.",
+        )
+        return redirect(f"/sales/quotes/view/{quote.id}")
+    except Exception:
+        logger.exception("Could not email quote %s", quote.pk)
+        messages.error(request, "The quotation could not be emailed. Check the mail settings.")
+        return redirect(f"/sales/quotes/view/{quote.id}")
+
+    if not sent:
+        messages.error(request, "The mail server did not accept the message.")
+        return redirect(f"/sales/quotes/view/{quote.id}")
+
+    now = timezone.now()
+    quote.sent_at = now
+    if quote.status == "draft":
+        quote.status = "sent"
+    quote.save(update_fields=["status", "sent_at", "updated_at"])
+    log_audit(
+        "quote_emailed",
+        table="quotes",
+        record_id=quote.id,
+        user_id=request.user.id,
+        old={"status": previous_status},
+        new={
+            "status": quote.status,
+            "recipient": recipient,
+            "quote_number": quote.quote_number,
+            "attached_pdf": True,
+        },
+        request=request,
+    )
+    messages.success(request, f"Quotation {quote.quote_number} emailed to {recipient}.")
+    return redirect(f"/sales/quotes/view/{quote.id}")
 
 
 @login_required
@@ -443,13 +592,14 @@ def quote_convert(request, pk):
 
     items = list(QuoteItem.objects.filter(quote_id=quote.id).order_by("id"))
     today = timezone.localdate()
+    defaults = document_defaults()
     with transaction.atomic():
         invoice = Invoice.objects.create(
             invoice_number=next_sequence("INV", "invoices", "invoice_number"),
             client_id=quote.client_id,
             quote_id=quote.id,
             invoice_date=today,
-            due_date=today + timedelta(days=30),
+            due_date=today + timedelta(days=defaults["invoice_due_days"]),
             status="sent",
             subtotal=quote.subtotal,
             discount_amount=quote.discount_amount or Decimal("0"),
@@ -458,7 +608,7 @@ def quote_convert(request, pk):
             paid_amount=Decimal("0"),
             notes=quote.notes,
             bank_account_id=quote.bank_account_id,
-            payment_terms="Net 30",
+            payment_terms=defaults["payment_terms"],
             created_by=request.user.id,
         )
         InvoiceItem.objects.bulk_create(
@@ -505,7 +655,7 @@ def pipeline(request):
         request,
         "sales/pipeline.html",
         {
-            "page_title": "Sales Pipeline - SORA ERP",
+            "page_title": "Sales Pipeline - Velldot ERP",
             "columns": columns,
             "clients": clients,
         },
@@ -530,7 +680,7 @@ def reports(request):
     return render(
         request,
         "sales/reports.html",
-        {"page_title": "Sales Reports - SORA ERP", "stats": stats},
+        {"page_title": "Sales Reports - Velldot ERP", "stats": stats},
     )
 
 
@@ -555,7 +705,7 @@ def report_sales(request):
         request,
         "sales/report_sales.html",
         {
-            "page_title": "Sales Report - SORA ERP",
+            "page_title": "Sales Report - Velldot ERP",
             "monthly": monthly,
             "txn_count": invoices.count(),
             "total": invoices.aggregate(total=Sum("total_amount"))["total"] or 0,
@@ -589,7 +739,7 @@ def report_quotes(request):
         request,
         "sales/report_quotes.html",
         {
-            "page_title": "Quote Report - SORA ERP",
+            "page_title": "Quote Report - Velldot ERP",
             "statuses": statuses,
             "top_clients": top_clients,
             "clients": clients,

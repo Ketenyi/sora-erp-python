@@ -60,13 +60,21 @@
                     {% for agent in agents %}<option value="{{ agent.id }}" {% if assignee_filter == agent.id|stringformat:"s" %}selected{% endif %}>{{ agent.first_name }} {{ agent.last_name }}</option>{% endfor %}
                 </select>
             </div>
+            <div class="form-group">
+                <label>Support team</label>
+                <select name="team" class="form-control">
+                    <option value="">All teams</option>
+                    <option value="unassigned" {% if team_filter == "unassigned" %}selected{% endif %}>No team queue</option>
+                    {% for team in teams %}<option value="{{ team.id }}" {% if team_filter == team.id|stringformat:"s" %}selected{% endif %}>{{ team.name }}</option>{% endfor %}
+                </select>
+            </div>
             <div class="form-group"><button class="btn btn-primary"><i class="fas fa-filter"></i> Filter</button></div>
-            {% if search_query or status_filter or priority_filter or category_filter or contract_filter or assignee_filter %}<div class="form-group"><a href="/helpdesk/tickets" class="btn btn-secondary">Reset</a></div>{% endif %}
+            {% if search_query or status_filter or priority_filter or category_filter or contract_filter or assignee_filter or team_filter %}<div class="form-group"><a href="/helpdesk/tickets" class="btn btn-secondary">Reset</a></div>{% endif %}
         </form>
     </div>
     <div class="table-responsive">
         <table class="data-table">
-            <thead><tr><th>Ticket</th><th>Requester</th><th>Contract</th><th>Priority</th><th>Status</th><th>Agent</th><th>SLA due</th><th></th></tr></thead>
+            <thead><tr><th>Ticket</th><th>Requester</th><th>Contract</th><th>Impact / urgency</th><th>Priority</th><th>Status</th><th>Support team</th><th>Agent</th><th>SLA due</th><th></th></tr></thead>
             <tbody>
                 {% for row in rows %}
                 <tr>
@@ -76,14 +84,16 @@
                     </td>
                     <td>{{ row.requester_name|default:"&mdash;" }}</td>
                     <td><a href="/helpdesk/contracts/{{ row.contract_id }}">{{ row.contract_number }}</a></td>
+                    <td>{{ row.get_impact_display }} / {{ row.get_urgency_display }}</td>
                     <td><span class="badge badge-{{ row.priority|status_class }}">{{ row.get_priority_display }}</span></td>
                     <td><span class="badge badge-{{ row.status|status_class }}">{{ row.get_status_display }}</span>{% if row.breached %} <span class="badge badge-danger">Breached</span>{% endif %}</td>
+                    <td>{{ row.team_name }}</td>
                     <td>{{ row.assignee_name }}</td>
                     <td>{% if row.is_overdue %}<span class="text-danger">{{ row.sla_due_at|date:"M d, H:i" }}</span>{% else %}{{ row.sla_due_at|date:"M d, H:i"|default:"&mdash;" }}{% endif %}</td>
                     <td><a href="/helpdesk/tickets/{{ row.id }}" class="btn btn-sm btn-secondary"><i class="fas fa-eye"></i></a></td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="8"><div class="empty-state"><i class="fas fa-ticket"></i><p>No tickets match the current filters.</p></div></td></tr>
+                <tr><td colspan="10"><div class="empty-state"><i class="fas fa-ticket"></i><p>No tickets match the current filters.</p></div></td></tr>
                 {% endfor %}
             </tbody>
         </table>

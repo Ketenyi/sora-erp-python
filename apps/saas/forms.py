@@ -1,4 +1,4 @@
-"""Forms for the public portal, billing and SORA Cloud Control."""
+"""Forms for the public portal, billing and Velldot Cloud Control."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from apps.saas.models import (
     SalesLead,
     Tenant,
 )
+from apps.saas.pricing import tenant_charge
 
 
 class SoraFormMixin:
@@ -125,9 +126,9 @@ class TenantBrandMixin:
     def clean_primary_color(self):
         value = (self.cleaned_data.get("primary_color") or "").strip()
         if not value:
-            return "#FFD700"
+            return "#126EF5"
         if not re.fullmatch(r"#[0-9A-Fa-f]{6}", value):
-            raise forms.ValidationError("Use a six-digit hex colour such as #FFD700.")
+            raise forms.ValidationError("Use a six-digit hex colour such as #126EF5.")
         return value.upper()
 
     def clean_logo_url(self):
@@ -213,7 +214,7 @@ class RenewalForm(SoraFormMixin, forms.Form):
         )
         self.fields["method"].choices = choices
         self.fields["plan"].queryset = SaasPlan.objects.filter(is_active=True).order_by(
-            "sort_order", "monthly_price"
+            "sort_order", "name"
         )
         if tenant and tenant.plan_id:
             self.fields["plan"].initial = tenant.plan_id
@@ -225,7 +226,9 @@ class RenewalForm(SoraFormMixin, forms.Form):
         cycle = self.cleaned_data.get("billing_cycle", "monthly")
         if plan is None:
             return 0
-        return plan.yearly_price if cycle == "yearly" else plan.monthly_price
+        if self.tenant is None:
+            return 0
+        return tenant_charge(self.tenant, cycle=cycle, plan=plan)
 
     def clean(self):
         cleaned = super().clean()
@@ -347,10 +350,8 @@ class CloudPaymentForm(SoraFormMixin, forms.Form):
             self.fields["plan"].initial = tenant.plan_id
             self.fields["billing_cycle"].initial = tenant.billing_cycle
             if tenant.plan:
-                self.fields["amount"].initial = (
-                    tenant.plan.yearly_price
-                    if tenant.billing_cycle == "yearly"
-                    else tenant.plan.monthly_price
+                self.fields["amount"].initial = tenant_charge(
+                    tenant, cycle=tenant.billing_cycle
                 )
 
 
@@ -393,8 +394,6 @@ class PlanForm(SoraFormMixin, forms.Form):
     name = forms.CharField(max_length=100)
     tagline = forms.CharField(max_length=200, required=False)
     description = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}))
-    monthly_price = forms.DecimalField(max_digits=10, decimal_places=2, min_value=0)
-    yearly_price = forms.DecimalField(max_digits=10, decimal_places=2, min_value=0)
     max_users = forms.IntegerField(min_value=0, help_text="0 = unlimited")
     included_modules = forms.MultipleChoiceField(
         choices=[], widget=forms.CheckboxSelectMultiple, required=False
@@ -421,8 +420,6 @@ class PlanForm(SoraFormMixin, forms.Form):
                     "name": plan.name,
                     "tagline": plan.tagline,
                     "description": plan.description,
-                    "monthly_price": plan.monthly_price,
-                    "yearly_price": plan.yearly_price,
                     "max_users": plan.max_users,
                     "included_modules": plan.included_modules,
                     "features": "\n".join(plan.features or []),
@@ -437,8 +434,6 @@ class PlanForm(SoraFormMixin, forms.Form):
         plan.name = self.cleaned_data["name"]
         plan.tagline = self.cleaned_data.get("tagline", "")
         plan.description = self.cleaned_data.get("description", "")
-        plan.monthly_price = self.cleaned_data["monthly_price"]
-        plan.yearly_price = self.cleaned_data["yearly_price"]
         plan.max_users = self.cleaned_data["max_users"]
         plan.included_modules = self.cleaned_data.get("included_modules", [])
         plan.features = [
@@ -484,7 +479,7 @@ class PlatformSettingsForm(SoraFormMixin, forms.Form):
                 field = forms.CharField(
                     required=False,
                     widget=forms.TextInput(attrs={"type": "color"}),
-                    initial=initial or "#FFD700",
+                    initial=initial or "#126EF5",
                     label=row.label,
                 )
             else:

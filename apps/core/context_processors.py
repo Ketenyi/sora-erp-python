@@ -17,7 +17,7 @@ def _normalise_logo(value: str) -> str:
     return "/" + value
 
 
-def _normalise_color(value: str, fallback: str = "#FFD700") -> str:
+def _normalise_color(value: str, fallback: str = "#126EF5") -> str:
     candidate = (value or "").strip()
     if len(candidate) == 7 and candidate.startswith("#"):
         try:
@@ -418,7 +418,10 @@ def build_menu(access, enabled_codes=None, is_tenant_admin=False, is_platform_ad
                 "items": items,
             }
 
-    if access.can_view_settings:
+    settings_available = enabled_codes is None or bool(
+        set(enabled_codes) - {"SORA_SIGNATURES"}
+    )
+    if access.can_view_settings and settings_available:
         menu["settings"] = {
             "name": "Settings",
             "icon": "cog",
@@ -435,25 +438,35 @@ def build_menu(access, enabled_codes=None, is_tenant_admin=False, is_platform_ad
         }
 
     if access.is_admin:
-        admin_items = [
-            {"name": "Admin Console", "icon": "gauge-high", "route": "/admin/dashboard"},
-            {"name": "User Management", "icon": "users", "route": "/settings/users"},
-            {"name": "Roles & Permissions", "icon": "user-shield", "route": "/settings/roles"},
-            {"name": "System Information", "icon": "database", "route": "/settings/system"},
-        ]
+        admin_items = []
+        if enabled_codes is None or is_platform_admin:
+            admin_items.extend(
+                [
+                    {"name": "Admin Console", "icon": "gauge-high", "route": "/admin/dashboard"},
+                    {"name": "System Information", "icon": "database", "route": "/settings/system"},
+                ]
+            )
+        if settings_available:
+            admin_items.extend(
+                [
+                    {"name": "User Management", "icon": "users", "route": "/settings/users"},
+                    {"name": "Roles & Permissions", "icon": "user-shield", "route": "/settings/roles"},
+                ]
+            )
         if is_platform_admin:
             admin_items.append(
-                {"name": "SORA Cloud Control", "icon": "cloud", "route": "/cloud/"}
+                {"name": "Velldot Cloud Control", "icon": "cloud", "route": "/cloud/"}
             )
-        menu["admin"] = {
-            "name": "Administration",
-            "icon": "shield-halved",
-            "type": "dropdown",
-            "items": admin_items,
-        }
+        if admin_items:
+            menu["admin"] = {
+                "name": "Administration",
+                "icon": "shield-halved",
+                "type": "dropdown",
+                "items": admin_items,
+            }
     elif is_platform_admin:
         menu["cloud"] = {
-            "name": "SORA Cloud Control",
+            "name": "Velldot Cloud Control",
             "icon": "cloud",
             "route": "/cloud/",
             "type": "single",
@@ -502,6 +515,10 @@ def sora(request):
         is_tenant_admin=is_tenant_admin,
         is_platform_admin=is_platform_admin,
     )
+    settings_available = enabled_codes is None or bool(
+        set(enabled_codes) - {"SORA_SIGNATURES"}
+    )
+    sender_identity_available = enabled_codes is None or len(enabled_codes) >= 2
 
     saas = {
         "tenant": tenant,
@@ -516,10 +533,10 @@ def sora(request):
         "impersonator_name": "",
         "is_platform_admin": is_platform_admin,
         "is_tenant_admin": is_tenant_admin,
-        "platform_name": "SORA ERP",
+        "platform_name": "Velldot ERP",
         "billing_url": "/billing/",
         "cloud_url": "/cloud/",
-        "brand_color": "#FFD700",
+        "brand_color": "#126EF5",
     }
 
     if tenant is not None:
@@ -544,7 +561,7 @@ def sora(request):
                 "status": tenant.effective_status,
                 "status_label": tenant.effective_status_label,
                 "announcements": announcements_for(tenant, user),
-                "platform_name": settings_data.get("platform_name") or "SORA ERP",
+                "platform_name": settings_data.get("platform_name") or "Velldot ERP",
                 "trial_days_left": tenant.trial_days_left,
                 "enabled_modules": list(licence_map.values()),
             }
@@ -556,13 +573,13 @@ def sora(request):
     if impersonator is not None:
         saas["impersonator_name"] = impersonator.get_full_name()
 
-    company_name = company.get("company_name") or "SORA ERP"
+    company_name = company.get("company_name") or "Velldot ERP"
     if tenant is not None:
         company_name = tenant.display_name
     logo = ""
     if tenant is not None and tenant.logo_url:
         logo = _normalise_logo(tenant.logo_url)
-    company_logo = logo or _normalise_logo(company.get("company_logo", "")) or "/static/uploads/logo_1775239899.png"
+    company_logo = logo or _normalise_logo(company.get("company_logo", "")) or "/static/brand/velldot-mark.svg"
 
     user_name = ""
     if user is not None and getattr(user, "is_authenticated", False):
@@ -583,4 +600,12 @@ def sora(request):
         "user_role": (getattr(user, "role", "") or "guest").replace("_", " ").title(),
         "today": timezone.localdate(),
         "saas": saas,
+        "enabled_module_codes": enabled_codes,
+        "settings_available": settings_available,
+        "has_hr_module": enabled_codes is None or "SORA_HR" in enabled_codes,
+        "has_finance_module": enabled_codes is None or "SORA_FINANCE" in enabled_codes,
+        "has_pos_module": enabled_codes is None or "SORA_POS" in enabled_codes,
+        "has_assets_module": enabled_codes is None or "SORA_ASSET_MANAGEMENT" in enabled_codes,
+        "is_tenant_workspace": tenant is not None,
+        "sender_identity_available": sender_identity_available,
     }

@@ -6,7 +6,7 @@
 <div class="page-head">
     <div>
         <h1><i class="fas fa-shield-halved"></i> Admin Console</h1>
-        <p>System-wide overview for {{ company.company_name|default:"SORA ERP" }}. {{ now|date:"l, F j, Y H:i" }}.</p>
+        <p>System-wide overview for {{ company.company_name|default:"Velldot ERP" }}. {{ now|date:"l, F j, Y H:i" }}.</p>
     </div>
     <div class="page-actions">
         <a href="/dashboard" class="btn btn-secondary"><i class="fas fa-gauge-high"></i> My dashboard</a>
@@ -35,7 +35,7 @@
                     <tbody>
                         {% for row in module_rows %}
                         <tr>
-                            <td><i class="fas fa-{{ row.icon }}" style="color:#b8860b; width:18px;"></i> <strong>{{ row.label }}</strong></td>
+                            <td><i class="fas fa-{{ row.icon }}" style="color:#0759D1; width:18px;"></i> <strong>{{ row.label }}</strong></td>
                             <td class="text-right mono">{{ row.count|intcomma }}</td>
                             <td>{{ row.count|intcomma }} {{ row.noun }}</td>
                             <td class="text-right"><a href="{{ row.url }}" class="btn btn-sm btn-secondary"><i class="fas fa-arrow-right"></i></a></td>

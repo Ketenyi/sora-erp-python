@@ -144,7 +144,7 @@ class SignatureTemplate(TenantScopedModel):
     layout = models.CharField(max_length=12, choices=LAYOUT_CHOICES, default="modern")
     html_template = models.TextField()
     text_template = models.TextField(blank=True)
-    accent_color = models.CharField(max_length=7, default="#FFD700")
+    accent_color = models.CharField(max_length=7, default="#126EF5")
     ink_color = models.CharField(max_length=7, default="#111827")
     background_color = models.CharField(max_length=7, default="#FFFFFF")
     font_family = models.CharField(
@@ -187,7 +187,7 @@ class SignatureTemplate(TenantScopedModel):
     def save(self, *args, **kwargs):
         if self.pk:
             self.version = (self.version or 0) + 1
-        self.accent_color = _hex(self.accent_color, "#FFD700")
+        self.accent_color = _hex(self.accent_color, "#126EF5")
         self.ink_color = _hex(self.ink_color, "#111827")
         self.background_color = _hex(self.background_color, "#FFFFFF")
         self.updated_at = timezone.now()
@@ -291,7 +291,7 @@ class WalletDesign(TenantScopedModel):
     description = models.CharField(max_length=255, blank=True)
     background_color = models.CharField(max_length=7, default="#0F172A")
     foreground_color = models.CharField(max_length=7, default="#FFFFFF")
-    label_color = models.CharField(max_length=7, default="#FFD700")
+    label_color = models.CharField(max_length=7, default="#126EF5")
     logo = models.ForeignKey(
         SignatureAsset, null=True, blank=True, on_delete=models.SET_NULL, related_name="wallet_designs"
     )
@@ -324,7 +324,7 @@ class WalletDesign(TenantScopedModel):
     def save(self, *args, **kwargs):
         self.background_color = _hex(self.background_color, "#0F172A")
         self.foreground_color = _hex(self.foreground_color, "#FFFFFF")
-        self.label_color = _hex(self.label_color, "#FFD700")
+        self.label_color = _hex(self.label_color, "#126EF5")
         self.updated_at = timezone.now()
         super().save(*args, **kwargs)
         if self.is_default:

@@ -13,7 +13,7 @@
     body[data-theme="dark"] .message.internal { background:#2a220d; border-color:#785f0e; }
     .message-head { display:flex; justify-content:space-between; gap:12px; font-size:12px; color:#64748b; margin-bottom:8px; }
     .message-body { white-space:pre-line; font-size:14px; line-height:1.6; }
-    .message.requester { border-left:3px solid var(--brand, #FFD700); }
+    .message.requester { border-left:3px solid var(--brand, #126EF5); }
 </style>
 {% endblock %}
 
@@ -45,7 +45,10 @@
                     <div class="detail-item"><div class="detail-label">Requester</div><div class="detail-value">{{ ticket.requester_name|default:"&mdash;" }}</div>{% if ticket.requester_email %}<div class="text-muted" style="font-size:12px;">{{ ticket.requester_email }}</div>{% endif %}{% if ticket.requester_phone %}<div class="text-muted" style="font-size:12px;">{{ ticket.requester_phone }}</div>{% endif %}</div>
                     <div class="detail-item"><div class="detail-label">Channel</div><div class="detail-value">{{ ticket.get_channel_display }}</div></div>
                     <div class="detail-item"><div class="detail-label">Category</div><div class="detail-value">{{ ticket.get_category_display }}</div></div>
+                    <div class="detail-item"><div class="detail-label">Impact</div><div class="detail-value">{{ ticket.get_impact_display }}</div></div>
+                    <div class="detail-item"><div class="detail-label">Urgency</div><div class="detail-value">{{ ticket.get_urgency_display }}</div></div>
                     <div class="detail-item"><div class="detail-label">Priority</div><div class="detail-value"><span class="badge badge-{{ ticket.priority|status_class }}">{{ ticket.get_priority_display }}</span></div></div>
+                    <div class="detail-item"><div class="detail-label">Support team</div><div class="detail-value">{{ ticket.team_name }}</div></div>
                     <div class="detail-item"><div class="detail-label">Assigned agent</div><div class="detail-value">{{ ticket.assignee_name }}</div></div>
                     <div class="detail-item"><div class="detail-label">Contract</div><div class="detail-value">{% if contract %}<a href="/helpdesk/contracts/{{ contract.id }}">{{ contract.contract_number }}</a>{% else %}&mdash;{% endif %}</div></div>
                     <div class="detail-item"><div class="detail-label">Project</div><div class="detail-value">{% if project %}<a href="/projects/{{ project.id }}">{{ project.project_code }}</a>{% else %}&mdash;{% endif %}</div></div>
@@ -136,6 +139,7 @@
                     <div class="form-group">
                         <label for="{{ field.id_for_label }}">{{ field.label }}</label>
                         {{ field }}
+                        {% if field.help_text %}<div class="text-muted" style="font-size:11px;margin-top:4px;">{{ field.help_text }}</div>{% endif %}
                         {{ field.errors }}
                     </div>
                     {% endfor %}
@@ -226,4 +230,3 @@
     }
 </script>
 {% endblock %}
-

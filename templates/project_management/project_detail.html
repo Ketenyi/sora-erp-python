@@ -12,7 +12,7 @@
 <div class="project-hero">
     <div style="display:flex; justify-content:space-between; gap:20px; flex-wrap:wrap; position:relative; z-index:1;">
         <div>
-            <div class="eyebrow" style="color:var(--brand, #FFD700); font-size:11px; letter-spacing:1.4px; text-transform:uppercase; font-weight:700;">{{ project.project_code }} &middot; {{ project.get_project_type_display }}</div>
+            <div class="eyebrow" style="color:var(--brand, #126EF5); font-size:11px; letter-spacing:1.4px; text-transform:uppercase; font-weight:700;">{{ project.project_code }} &middot; {{ project.get_project_type_display }}</div>
             <h1 style="margin-top:8px;">{{ project.project_name }}</h1>
             <p>{{ project.client_name|default:"Internal initiative" }}{% if project.client_email %} &middot; {{ project.client_email }}{% endif %}</p>
         </div>

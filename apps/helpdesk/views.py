@@ -33,6 +33,7 @@ from apps.helpdesk.forms import (
     HealthCheckForm,
     HelpdeskMailboxForm,
     HelpdeskSurveyForm,
+    HelpdeskTeamForm,
     ReplyForm,
     RoutingRuleForm,
     SlaPolicyForm,
@@ -47,7 +48,10 @@ from apps.helpdesk.models import (
     HelpdeskInboundMessage,
     HelpdeskRoutingRule,
     HelpdeskSurveyResponse,
+    HelpdeskTeam,
+    HelpdeskTeamMember,
     TicketReply,
+    priority_from_triage,
 )
 from apps.project_management.services import employee_label, field_employee_map, log_audit
 
@@ -103,12 +107,19 @@ def _decorate_tickets(rows):
     contracts = _contract_map({row.contract_id for row in rows})
     projects = _project_codes({row.project_id for row in rows if row.project_id})
     employees = field_employee_map({row.assigned_to for row in rows if row.assigned_to})
+    teams = {
+        row.id: row.name
+        for row in HelpdeskTeam.objects.filter(
+            id__in={row.assigned_group_id for row in rows if row.assigned_group_id}
+        )
+    }
     now = timezone.now()
     for row in rows:
         contract = contracts.get(row.contract_id)
         row.contract_number = contract.contract_number if contract else f"Contract #{row.contract_id}"
         row.project_code = projects.get(row.project_id, "")
         row.assignee_name = employee_label(employees.get(row.assigned_to))
+        row.team_name = teams.get(row.assigned_group_id, "No team")
         row.is_overdue = bool(
             row.sla_due_at and row.sla_due_at < now and row.status not in CLOSED_STATUSES
         )
@@ -192,7 +203,7 @@ def dashboard(request):
         request,
         "helpdesk/dashboard.html",
         {
-            "page_title": "Helpdesk Dashboard - SORA ERP",
+            "page_title": "Helpdesk Dashboard - Velldot ERP",
             "stats": stats,
             "priority_counts": priority_counts,
             "recent_tickets": recent,
@@ -216,6 +227,7 @@ def tickets(request):
     category_filter = request.GET.get("category") or ""
     contract_filter = request.GET.get("contract") or ""
     assignee_filter = request.GET.get("assignee") or ""
+    team_filter = request.GET.get("team") or ""
     if query:
         queryset = queryset.filter(
             Q(ticket_number__icontains=query)
@@ -239,18 +251,23 @@ def tickets(request):
         queryset = queryset.filter(assigned_to__isnull=True)
     elif assignee_filter.isdigit():
         queryset = queryset.filter(assigned_to=int(assignee_filter))
+    if team_filter == "unassigned":
+        queryset = queryset.filter(assigned_group_id__isnull=True)
+    elif team_filter.isdigit():
+        queryset = queryset.filter(assigned_group_id=int(team_filter))
     page_obj = paginate(request, queryset, PAGE_SIZE)
     rows = _decorate_tickets(page_obj.object_list)
     return render(
         request,
         "helpdesk/tickets.html",
         {
-            "page_title": "Ticket Queue - SORA ERP",
+            "page_title": "Ticket Queue - Velldot ERP",
             "page_obj": page_obj,
             "rows": rows,
             "tickets": page_obj.object_list,
             "contracts": SlaContract.objects.all().order_by("contract_number"),
             "agents": Employee.objects.filter(status="active").order_by("first_name", "last_name"),
+            "teams": HelpdeskTeam.objects.filter(is_active=True),
             "status_choices": SlaTicket._meta.get_field("status").choices,
             "priority_choices": SlaTicket._meta.get_field("priority").choices,
             "category_choices": SlaTicket._meta.get_field("category").choices,
@@ -259,6 +276,7 @@ def tickets(request):
             "category_filter": category_filter,
             "contract_filter": contract_filter,
             "assignee_filter": assignee_filter,
+            "team_filter": team_filter,
             "search_query": query,
             "can_create": _access(request).can("helpdesk", "create"),
         },
@@ -290,12 +308,20 @@ def ticket_create(request):
                 form.cleaned_data["project"].id if form.cleaned_data.get("project") else None
             )
             ticket.ticket_number = next_sequence("HD", "pm_sla_tickets", "ticket_number")
+            team = form.cleaned_data.get("team")
+            ticket.assigned_group_id = team.id if team else None
+            ticket.priority = form.cleaned_data.get("priority_override") or priority_from_triage(
+                form.cleaned_data["impact"],
+                form.cleaned_data["urgency"],
+            )
             ticket.assigned_to = assignee.id if assignee else None
             if not ticket.assigned_to and setting.auto_assign:
-                ticket.assigned_to = services.pick_agent()
+                ticket.assigned_to = services.pick_agent(
+                    team_id=team.id if team else None
+                )
             ticket.status = "in_progress" if ticket.assigned_to else "open"
             ticket.response_due_at, ticket.sla_due_at = services.sla_targets(
-                contract, form.cleaned_data["priority"], now
+                contract, ticket.priority, now
             )
             ticket.created_by = request.user.id
             ticket.created_at = now
@@ -310,7 +336,13 @@ def ticket_create(request):
             HelpdeskEvent.objects.create(
                 ticket=ticket,
                 kind="created",
-                detail=f"Ticket logged from the helpdesk workspace by {request.user.email}.",
+                detail=(
+                    f"Ticket logged by {request.user.email}; {ticket.category}; "
+                    f"impact {ticket.impact}, urgency {ticket.urgency}, "
+                    f"priority {ticket.priority}; "
+                    f"team {team.name if team else 'unassigned'}; "
+                    f"agent #{ticket.assigned_to or 'unassigned'}."
+                ),
                 actor_user_id=request.user.id,
             )
             if ticket.project_id:
@@ -329,7 +361,7 @@ def ticket_create(request):
     return render(
         request,
         "helpdesk/ticket_form.html",
-        {"page_title": "New Ticket - SORA ERP", "form": form},
+        {"page_title": "New Ticket - Velldot ERP", "form": form},
     )
 
 
@@ -352,7 +384,7 @@ def ticket_detail(request, ticket_id):
         request,
         "helpdesk/ticket_detail.html",
         {
-            "page_title": f"{ticket.ticket_number} - SORA ERP",
+            "page_title": f"{ticket.ticket_number} - Velldot ERP",
             "ticket": ticket,
             "contract": contract,
             "project": project,
@@ -361,9 +393,12 @@ def ticket_detail(request, ticket_id):
             "update_form": TicketUpdateForm(
                 initial={
                     "status": ticket.status,
-                    "priority": ticket.priority,
+                    "impact": ticket.impact,
+                    "urgency": ticket.urgency,
+                    "team": ticket.assigned_group_id,
                     "assigned_to": ticket.assigned_to,
-                }
+                },
+                current_team_id=ticket.assigned_group_id,
             ),
             "can_edit": can_edit,
             "can_manage": _can_manage(request),
@@ -445,7 +480,10 @@ def ticket_update(request, ticket_id):
     if not _access(request).can("helpdesk", "edit"):
         messages.error(request, "You do not have permission to update tickets.")
         return redirect(f"/helpdesk/tickets/{ticket.id}")
-    form = TicketUpdateForm(request.POST)
+    form = TicketUpdateForm(
+        request.POST,
+        current_team_id=ticket.assigned_group_id,
+    )
     if not form.is_valid():
         messages.error(request, "Please correct the ticket update.")
         return redirect(f"/helpdesk/tickets/{ticket.id}")
@@ -453,8 +491,37 @@ def ticket_update(request, ticket_id):
     setting = services.helpdesk_setting(create=True)
     old_status = ticket.status
     old_assignee = ticket.assigned_to
+    old_impact = ticket.impact
+    old_urgency = ticket.urgency
+    old_priority = ticket.priority
+    old_team_id = ticket.assigned_group_id
     ticket.status = form.cleaned_data["status"]
-    ticket.priority = form.cleaned_data["priority"]
+    ticket.impact = form.cleaned_data["impact"]
+    ticket.urgency = form.cleaned_data["urgency"]
+    if form.cleaned_data.get("priority_override"):
+        ticket.priority = form.cleaned_data["priority_override"]
+    elif (ticket.impact, ticket.urgency) != (old_impact, old_urgency):
+        ticket.priority = priority_from_triage(ticket.impact, ticket.urgency)
+    team = form.cleaned_data.get("team")
+    ticket.assigned_group_id = team.id if team else None
+    if ticket.priority != old_priority and ticket.created_at:
+        contract = SlaContract.objects.filter(pk=ticket.contract_id).first()
+        if contract:
+            ticket.response_due_at, ticket.sla_due_at = services.sla_targets(
+                contract,
+                ticket.priority,
+                start=ticket.created_at,
+            )
+            if ticket.status not in CLOSED_STATUSES:
+                ticket.response_breached = bool(
+                    ticket.response_due_at
+                    and (
+                        ticket.first_response_at > ticket.response_due_at
+                        if ticket.first_response_at
+                        else ticket.response_due_at < now
+                    )
+                )
+                ticket.breached = bool(ticket.sla_due_at and ticket.sla_due_at < now)
     assignee = form.cleaned_data.get("assigned_to")
     ticket.assigned_to = assignee.id if assignee else None
     status_changed = ticket.status != old_status
@@ -494,8 +561,16 @@ def ticket_update(request, ticket_id):
         )
     if ticket.project_id:
         changes = [f"status {old_status} → {ticket.status}"]
+        if (old_impact, old_urgency) != (ticket.impact, ticket.urgency):
+            changes.append(
+                f"triage {old_impact}/{old_urgency} → {ticket.impact}/{ticket.urgency}"
+            )
+        if old_priority != ticket.priority:
+            changes.append(f"priority {old_priority} → {ticket.priority}")
         if assignee_changed:
             changes.append("assignment changed")
+        if old_team_id != ticket.assigned_group_id:
+            changes.append("support team changed")
         log_audit(
             ticket.project_id,
             request.user.id,
@@ -511,6 +586,10 @@ def ticket_update(request, ticket_id):
         kind="updated",
         detail=(
             f"Status {old_status} → {ticket.status}; "
+            f"impact {old_impact} → {ticket.impact}; "
+            f"urgency {old_urgency} → {ticket.urgency}; "
+            f"priority {old_priority} → {ticket.priority}; "
+            f"team #{ticket.assigned_group_id or 'unassigned'}; "
             f"assigned to employee #{ticket.assigned_to or '—'}."
         ),
         actor_user_id=request.user.id,
@@ -537,7 +616,7 @@ def contracts(request):
         request,
         "helpdesk/contracts.html",
         {
-            "page_title": "SLA Contracts - SORA ERP",
+            "page_title": "SLA Contracts - Velldot ERP",
             "contracts": rows,
             "active_count": len(active),
             "monthly_value": _money(sum((row.monthly_value or ZERO for row in active), ZERO)),
@@ -573,7 +652,7 @@ def contract_create(request):
     return render(
         request,
         "helpdesk/contract_form.html",
-        {"page_title": "New SLA Policy - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "New SLA Policy - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -601,7 +680,7 @@ def contract_edit(request, contract_id):
         request,
         "helpdesk/contract_form.html",
         {
-            "page_title": f"Edit {contract.contract_number} - SORA ERP",
+            "page_title": f"Edit {contract.contract_number} - Velldot ERP",
             "form": form,
             "contract": contract,
             "is_edit": True,
@@ -632,7 +711,7 @@ def contract_detail(request, contract_id):
         request,
         "helpdesk/contract_detail.html",
         {
-            "page_title": f"{contract.contract_number} - SORA ERP",
+            "page_title": f"{contract.contract_number} - Velldot ERP",
             "contract": contract,
             "project": project,
             "tickets": ticket_rows,
@@ -703,7 +782,7 @@ def health_checks(request):
         request,
         "helpdesk/health_checks.html",
         {
-            "page_title": "Health Checks - SORA ERP",
+            "page_title": "Health Checks - Velldot ERP",
             "checks": checks,
             "status_filter": status_filter,
             "status_choices": SlaHealthCheck._meta.get_field("status").choices,
@@ -773,7 +852,7 @@ def _settings_context(setting, *, mailbox_form=None, survey_form=None, policy_fo
         for priority in POLICY_ORDER
     ]
     return {
-        "page_title": "Helpdesk Automation - SORA ERP",
+        "page_title": "Helpdesk Automation - Velldot ERP",
         "setting": setting,
         "mailbox_form": mailbox_form or HelpdeskMailboxForm(instance=setting),
         "survey_form": survey_form or HelpdeskSurveyForm(instance=setting),
@@ -786,6 +865,105 @@ def _settings_context(setting, *, mailbox_form=None, survey_form=None, policy_fo
         ),
         "can_manage": True,
     }
+
+
+@login_required
+@module_access_required("helpdesk")
+def teams(request):
+    guard = _settings_guard(request)
+    if guard:
+        return guard
+    rows = list(HelpdeskTeam.objects.all())
+    member_ids = {row.id: [] for row in rows}
+    for team_id, employee_id in HelpdeskTeamMember.objects.filter(
+        team_id__in=member_ids
+    ).values_list("team_id", "employee_id"):
+        member_ids[team_id].append(employee_id)
+    employees = field_employee_map(
+        {employee_id for ids in member_ids.values() for employee_id in ids}
+    )
+    for row in rows:
+        row.member_names = [
+            employee_label(employees.get(employee_id))
+            for employee_id in member_ids[row.id]
+        ]
+    return render(
+        request,
+        "helpdesk/teams.html",
+        {
+            "page_title": "Support Teams - Velldot ERP",
+            "teams": rows,
+            "can_manage": True,
+        },
+    )
+
+
+def _save_team_members(team, employees):
+    employee_ids = {employee.id for employee in employees}
+    membership = HelpdeskTeamMember.objects.filter(team=team)
+    if employee_ids:
+        membership.exclude(employee_id__in=employee_ids).delete()
+    else:
+        membership.delete()
+    existing_ids = set(
+        HelpdeskTeamMember.objects.filter(team=team).values_list(
+            "employee_id", flat=True
+        )
+    )
+    HelpdeskTeamMember.objects.bulk_create(
+        [
+            HelpdeskTeamMember(team=team, employee_id=employee_id)
+            for employee_id in employee_ids - existing_ids
+        ],
+        ignore_conflicts=True,
+    )
+
+
+@login_required
+@module_access_required("helpdesk")
+def team_create(request):
+    guard = _settings_guard(request)
+    if guard:
+        return guard
+    form = HelpdeskTeamForm(request.POST or None)
+    if request.method == "POST":
+        if form.is_valid():
+            team = form.save()
+            _save_team_members(team, form.cleaned_data["members"])
+            messages.success(request, f"Support team “{team.name}” created.")
+            return redirect("/helpdesk/settings/teams")
+        messages.error(request, "Please correct the support team details.")
+    return render(
+        request,
+        "helpdesk/team_form.html",
+        {"page_title": "New Support Team - Velldot ERP", "form": form},
+    )
+
+
+@login_required
+@module_access_required("helpdesk")
+def team_edit(request, team_id):
+    guard = _settings_guard(request)
+    if guard:
+        return guard
+    team = get_object_or_404(HelpdeskTeam, pk=team_id)
+    form = HelpdeskTeamForm(request.POST or None, instance=team)
+    if request.method == "POST":
+        if form.is_valid():
+            team = form.save()
+            _save_team_members(team, form.cleaned_data["members"])
+            messages.success(request, f"Support team “{team.name}” updated.")
+            return redirect("/helpdesk/settings/teams")
+        messages.error(request, "Please correct the support team details.")
+    return render(
+        request,
+        "helpdesk/team_form.html",
+        {
+            "page_title": f"Edit {team.name} - Velldot ERP",
+            "form": form,
+            "team": team,
+        },
+    )
 
 
 @login_required
@@ -929,17 +1107,24 @@ def routing_rules(request):
         return guard
     rules = list(HelpdeskRoutingRule.objects.all())
     employees = field_employee_map({rule.assignee_id for rule in rules if rule.assignee_id})
+    teams = {
+        row.id: row.name
+        for row in HelpdeskTeam.objects.filter(
+            id__in={rule.team_id for rule in rules if rule.team_id}
+        )
+    }
     for rule in rules:
         rule.assignee_name = (
             employee_label(employees.get(rule.assignee_id))
             if rule.assignee_id
             else ""
         )
+        rule.team_name = teams.get(rule.team_id, "")
     return render(
         request,
         "helpdesk/routing_rules.html",
         {
-            "page_title": "Routing Rules - SORA ERP",
+            "page_title": "Routing Rules - Velldot ERP",
             "rules": rules,
             "can_manage": True,
         },
@@ -957,7 +1142,9 @@ def routing_rule_create(request):
         if form.is_valid():
             rule = form.save(commit=False)
             assignee = form.cleaned_data.get("assignee")
+            team = form.cleaned_data.get("team")
             rule.assignee_id = assignee.id if assignee else None
+            rule.team_id = team.id if team else None
             rule.save()
             messages.success(request, f"Routing rule “{rule.name}” created.")
             return redirect("/helpdesk/settings/routing")
@@ -969,7 +1156,7 @@ def routing_rule_create(request):
     return render(
         request,
         "helpdesk/routing_rule_form.html",
-        {"page_title": "New Routing Rule - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "New Routing Rule - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -985,7 +1172,9 @@ def routing_rule_edit(request, rule_id):
         if form.is_valid():
             rule = form.save(commit=False)
             assignee = form.cleaned_data.get("assignee")
+            team = form.cleaned_data.get("team")
             rule.assignee_id = assignee.id if assignee else None
+            rule.team_id = team.id if team else None
             rule.save()
             messages.success(request, "Routing rule updated.")
             return redirect("/helpdesk/settings/routing")
@@ -996,7 +1185,7 @@ def routing_rule_edit(request, rule_id):
         request,
         "helpdesk/routing_rule_form.html",
         {
-            "page_title": "Edit Routing Rule - SORA ERP",
+            "page_title": "Edit Routing Rule - Velldot ERP",
             "form": form,
             "rule": rule,
             "is_edit": True,
@@ -1142,6 +1331,6 @@ def client_status(request, ticket_id, token):
             "notice": notice,
             "notice_kind": notice_kind,
             "focus_survey": can_survey and request.GET.get("survey") == "1",
-            "company_name": get_company_settings().get("company_name") or "SORA ERP",
+            "company_name": get_company_settings().get("company_name") or "Velldot ERP",
         }
         return render(request, "helpdesk/client_status.html", context)

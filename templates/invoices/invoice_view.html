@@ -21,6 +21,13 @@
         <a href="/invoices/edit/{{ invoice.id }}" class="btn btn-secondary"><i class="fas fa-pen"></i> Edit</a>
         {% endif %}
         <button type="button" class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+        <a href="/invoices/view/{{ invoice.id }}/pdf" class="btn btn-secondary"><i class="fas fa-file-pdf"></i> PDF</a>
+        {% if can_edit and client.email %}
+        <form method="post" action="/invoices/send/{{ invoice.id }}" onsubmit="return confirm('Email {{ invoice.invoice_number }} to {{ client.email|escapejs }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-secondary"><i class="fas fa-paper-plane"></i> Email</button>
+        </form>
+        {% endif %}
         {% if can_pay %}
         <a href="/invoices/pay/{{ invoice.id }}" class="btn btn-primary"><i class="fas fa-money-bill-wave"></i> Record Payment</a>
         {% endif %}
@@ -37,7 +44,7 @@
 <div class="detail-layout">
     <div>
         <div class="card">
-            <div style="padding: 26px 28px; border-bottom: 3px solid var(--brand, #FFD700); display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap;">
+            <div style="padding: 26px 28px; border-bottom: 3px solid var(--brand, #126EF5); display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap;">
                 <div style="display: flex; gap: 16px; align-items: flex-start;">
                     {% if company_logo %}<img src="{{ company_logo }}" alt="{{ company_name }}" style="width: 56px; height: 56px; object-fit: contain;">{% endif %}
                     <div>
@@ -49,7 +56,7 @@
                     </div>
                 </div>
                 <div style="text-align: right;">
-                    <div style="font-size: 26px; font-weight: 800; letter-spacing: 1px; color: #b8860b;">INVOICE</div>
+                    <div style="font-size: 26px; font-weight: 800; letter-spacing: 1px; color: #0759D1;">INVOICE</div>
                     <div style="font-size: 13px; margin-top: 6px;"><strong>{{ invoice.invoice_number }}</strong></div>
                     <div class="info">Issued {{ invoice.invoice_date|date:"M d, Y" }}</div>
                     <div class="info">Due {{ invoice.due_date|date:"M d, Y" }}</div>

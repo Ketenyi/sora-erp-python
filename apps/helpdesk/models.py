@@ -37,6 +37,21 @@ SLA_DEFAULTS = {
     "low": {"response": 480, "resolution": 4320},
 }
 
+TRIAGE_PRIORITY_MATRIX = {
+    "high": {"high": "critical", "medium": "high", "low": "medium"},
+    "medium": {"high": "high", "medium": "medium", "low": "low"},
+    "low": {"high": "medium", "medium": "low", "low": "low"},
+}
+
+
+def priority_from_triage(impact: str, urgency: str) -> str:
+    """Return the standard priority for a validated impact/urgency pair."""
+
+    try:
+        return TRIAGE_PRIORITY_MATRIX[impact][urgency]
+    except KeyError as exc:
+        raise ValueError("Impact and urgency must be low, medium, or high.") from exc
+
 
 class TicketReply(TenantScopedModel):
     ticket = models.ForeignKey(
@@ -173,6 +188,50 @@ class HelpdeskAgent(TenantScopedModel):
         return f"Helpdesk agent {self.employee_id}"
 
 
+class HelpdeskTeam(TenantScopedModel):
+    """A support group that owns a ticket queue and its employee membership."""
+
+    name = models.CharField(max_length=100)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "helpdesk_teams"
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "name"],
+                name="uniq_helpdesk_team_name",
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class HelpdeskTeamMember(TenantScopedModel):
+    """Employee membership in a support team."""
+
+    team = models.ForeignKey(
+        HelpdeskTeam,
+        on_delete=models.CASCADE,
+        related_name="members",
+    )
+    employee_id = models.IntegerField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "helpdesk_team_members"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "team", "employee_id"],
+                name="uniq_helpdesk_team_member",
+            )
+        ]
+
+
 class HelpdeskRoutingRule(TenantScopedModel):
     """Keyword/sender rule that sets routing, priority or category."""
 
@@ -192,6 +251,7 @@ class HelpdeskRoutingRule(TenantScopedModel):
     )
     set_priority = models.CharField(max_length=8, choices=PRIORITY_CHOICES, blank=True)
     set_category = models.CharField(max_length=16, choices=CATEGORY_CHOICES, blank=True)
+    team_id = models.IntegerField(null=True, blank=True)
     assignee_id = models.IntegerField(null=True, blank=True)
     round_robin = models.BooleanField(default=False)
     notify_client = models.BooleanField(default=True)
@@ -306,6 +366,8 @@ __all__ = [
     "HelpdeskSetting",
     "HelpdeskSlaPolicy",
     "HelpdeskAgent",
+    "HelpdeskTeam",
+    "HelpdeskTeamMember",
     "HelpdeskRoutingRule",
     "HelpdeskInboundMessage",
     "HelpdeskEvent",
@@ -314,4 +376,6 @@ __all__ = [
     "CHANNEL_CHOICES",
     "CATEGORY_CHOICES",
     "SLA_DEFAULTS",
+    "TRIAGE_PRIORITY_MATRIX",
+    "priority_from_triage",
 ]

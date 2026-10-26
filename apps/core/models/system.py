@@ -654,11 +654,13 @@ EMAIL_IDENTITY_MODULES = [
     ("hr", "Human Resources"),
     ("sales", "Sales & CRM"),
     ("projects", "Projects"),
+    ("inventory", "Inventory"),
     ("helpdesk", "Helpdesk & SLA"),
     ("assets", "Asset Management"),
     ("pos", "Point of Sale"),
     ("billing", "Billing & Finance"),
     ("procurement", "Procurement"),
+    ("signatures", "Signatures & Cards"),
     ("system", "System & security"),
 ]
 

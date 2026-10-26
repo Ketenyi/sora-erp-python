@@ -163,7 +163,7 @@ def _amount_cents(amount) -> int:
 # ---------------------------------------------------------------------------
 def start_stripe_checkout(payment: TenantPayment, *, success_url: str, cancel_url: str) -> dict:
     config = _require_stripe()
-    plan_name = payment.plan.name if payment.plan else "SORA subscription"
+    plan_name = payment.plan.name if payment.plan else "Velldot subscription"
     fields = [
         ("mode", "payment"),
         ("client_reference_id", str(payment.id)),
@@ -298,7 +298,7 @@ def start_mpesa_stk(payment: TenantPayment, *, phone: str, callback_url: str) ->
         "PhoneNumber": phone_number,
         "CallBackURL": callback_url,
         "AccountReference": f"SORA-{payment.id}",
-        "TransactionDesc": f"SORA subscription payment #{payment.id}",
+        "TransactionDesc": f"Velldot subscription payment #{payment.id}",
     }
     response = _request_json(
         f"{_mpesa_base(config)}/mpesa/stkpush/v1/processrequest",

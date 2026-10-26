@@ -93,6 +93,29 @@ def get_currency_symbol(settings: dict | None = None) -> str:
     return settings.get("currency_symbol") or settings.get("currency_code") or "KSh"
 
 
+def document_defaults(settings: dict | None = None) -> dict:
+    """Editable defaults for quotes, invoices and purchasing documents."""
+    values = settings if settings is not None else get_company_settings()
+
+    def whole_days(key: str, default: int) -> int:
+        try:
+            return max(0, min(int(str(values.get(key, default)).strip()), 3650))
+        except (TypeError, ValueError):
+            return default
+
+    due_days = whole_days("invoice_due_days", 30)
+    valid_days = whole_days("quote_valid_days", 30)
+    tax_rate = to_decimal(values.get("vat_rate") or values.get("tax_rate") or "0")
+    if tax_rate < 0:
+        tax_rate = Decimal("0")
+    return {
+        "invoice_due_days": due_days,
+        "quote_valid_days": valid_days,
+        "tax_rate": tax_rate,
+        "payment_terms": f"Net {due_days}",
+    }
+
+
 def to_decimal(value, default: str = "0") -> Decimal:
     try:
         return Decimal(str(value).replace(",", "").strip() or default)

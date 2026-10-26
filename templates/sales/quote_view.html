@@ -21,6 +21,13 @@
         <a href="/sales/quotes/edit/{{ quote.id }}" class="btn btn-secondary"><i class="fas fa-pen"></i> Edit</a>
         {% endif %}
         <button type="button" class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+        <a href="/sales/quotes/pdf/{{ quote.id }}" class="btn btn-secondary"><i class="fas fa-file-pdf"></i> PDF</a>
+        {% if can_manage and client.email and quote.status != "converted" and quote.status != "rejected" and quote.status != "expired" %}
+        <form method="post" action="/sales/quotes/send/{{ quote.id }}" onsubmit="return confirm('Email {{ quote.quote_number }} to {{ client.email|escapejs }}?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-secondary"><i class="fas fa-paper-plane"></i> Email</button>
+        </form>
+        {% endif %}
         {% if can_approve %}
         <form method="post" action="/sales/quotes/approve/{{ quote.id }}">
             {% csrf_token %}

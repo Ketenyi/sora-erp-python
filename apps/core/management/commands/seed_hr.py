@@ -1,4 +1,4 @@
-"""Seed realistic HR demo data for the SORA ERP Python port.
+"""Seed realistic HR demo data for the Velldot ERP Python port.
 
 Usage:
     python manage.py seed_hr
@@ -324,7 +324,7 @@ EMPLOYEES = [
 ]
 
 LEAVE_TYPES = [
-    ("ANN", "Annual Leave", 21, "#FFD700", 1, 1, 5),
+    ("ANN", "Annual Leave", 21, "#126EF5", 1, 1, 5),
     ("SICK", "Sick Leave", 10, "#ef4444", 1, 0, 0),
     ("MAT", "Maternity Leave", 90, "#ec4899", 1, 0, 0),
     ("PAT", "Paternity Leave", 14, "#3b82f6", 1, 0, 0),

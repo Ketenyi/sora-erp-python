@@ -194,7 +194,7 @@ def public_card(request, token):
         tenant_accent = getattr(card.tenant, "primary_color", "") or ""
         accent = _color(
             card.card_accent or tenant_accent or company.get("primary_color", ""),
-            "#FFD700",
+            "#126EF5",
         )
         background = _color(card.card_background, "#0B1220")
         foreground = _color(card.card_text, "#F8FAFC")

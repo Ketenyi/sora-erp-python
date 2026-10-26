@@ -1,4 +1,4 @@
-"""Workspace routes for SORA Signatures."""
+"""Workspace routes for Velldot Signatures."""
 
 from django.urls import path
 

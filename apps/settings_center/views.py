@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import os
 import sys
+from collections import defaultdict
+from functools import wraps
 
 from django import get_version
 from django.conf import settings as django_settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.core.mail import EmailMessage, get_connection
 from django.db import connection
 from django.db.models import Count, Q
@@ -35,7 +38,7 @@ from apps.core.models import (
     User,
     UserRole,
 )
-from apps.core.permissions import admin_required, get_access
+from apps.core.permissions import admin_required as _admin_required, get_access
 from apps.core.services import get_company_settings, set_company_setting
 from apps.core.ui import paginate
 from apps.core.uploads import save_tenant_upload
@@ -54,9 +57,134 @@ from apps.settings_center.forms import (
     UserForm,
     ZohoForm,
 )
+from apps.saas.models import TenantMembership
 
 LOGO_TYPES = {"png", "jpg", "jpeg", "webp", "gif"}
 SSO_PROVIDERS = ("google", "microsoft", "okta")
+LICENSED_CODE_MODULES = {
+    "SORA_PROJECTS": ("projects",),
+    "SORA_FINANCE": ("accounts",),
+    "SORA_PROCUREMENT": ("purchasing",),
+    "SORA_HR": ("hr",),
+    "SORA_INVENTORY": ("inventory",),
+    "SORA_SALES_CRM": ("sales", "crm"),
+    "SORA_HELPDESK_SLA": ("helpdesk",),
+    "SORA_ASSET_MANAGEMENT": ("assets",),
+    "SORA_POS": ("pos",),
+    "SORA_SIGNATURES": ("signatures",),
+}
+LICENSED_IDENTITY_MODULES = {
+    "SORA_PROJECTS": "projects",
+    "SORA_FINANCE": "billing",
+    "SORA_PROCUREMENT": "procurement",
+    "SORA_HR": "hr",
+    "SORA_INVENTORY": "inventory",
+    "SORA_SALES_CRM": "sales",
+    "SORA_HELPDESK_SLA": "helpdesk",
+    "SORA_ASSET_MANAGEMENT": "assets",
+    "SORA_POS": "pos",
+    "SORA_SIGNATURES": "signatures",
+}
+MODULE_PRIMARY_ROLES = {
+    "hr": (
+        ("hr_manager", "HR Manager"),
+        ("hr_viewer", "HR Viewer"),
+        ("employee", "Employee"),
+    ),
+    "sales": (
+        ("sales_manager", "Sales Manager"),
+        ("sales", "Sales Representative"),
+    ),
+    "crm": (
+        ("crm_admin", "CRM Manager"),
+        ("crm_rep", "CRM Representative"),
+    ),
+    "accounts": (
+        ("accounts_admin", "Finance Manager"),
+        ("accounts_viewer", "Finance Viewer"),
+    ),
+    "inventory": (
+        ("inventory_admin", "Inventory Manager"),
+        ("inventory_clerk", "Inventory Clerk"),
+        ("inventory_viewer", "Inventory Viewer"),
+    ),
+    "purchasing": (
+        ("procurement_admin", "Procurement Manager"),
+        ("procurement_viewer", "Procurement Viewer"),
+    ),
+    "projects": (
+        ("project_manager", "Project Manager"),
+        ("project_member", "Project Member"),
+        ("project_viewer", "Project Viewer"),
+    ),
+    "helpdesk": (
+        ("helpdesk_admin", "Helpdesk Manager"),
+        ("helpdesk_viewer", "Helpdesk Viewer"),
+    ),
+    "assets": (
+        ("assets_admin", "Asset Manager"),
+        ("assets_viewer", "Asset Viewer"),
+    ),
+    "pos": (
+        ("pos_admin", "POS Manager"),
+        ("pos_cashier", "Cashier"),
+        ("pos_viewer", "POS Viewer"),
+    ),
+    "signatures": (
+        ("signature_admin", "Signatures Manager"),
+        ("signature_viewer", "Signatures Viewer"),
+    ),
+}
+
+
+def admin_required(view):
+    @wraps(view)
+    def tenant_settings_only(request, *args, **kwargs):
+        enabled_codes = getattr(request, "enabled_module_codes", None)
+        user = getattr(request, "user", None)
+        if (
+            enabled_codes is not None
+            and not getattr(user, "is_platform_admin", False)
+        ):
+            if not enabled_codes:
+                raise PermissionDenied("No Velldot modules are licensed for this workspace.")
+            if set(enabled_codes) <= {"SORA_SIGNATURES"}:
+                return redirect("/signatures/settings")
+        return view(request, *args, **kwargs)
+
+    return _admin_required(tenant_settings_only)
+
+
+def licensed_module_required(module_code):
+    def decorate(view):
+        @wraps(view)
+        def check_license(request, *args, **kwargs):
+            enabled_codes = getattr(request, "enabled_module_codes", None)
+            user = getattr(request, "user", None)
+            if (
+                enabled_codes is not None
+                and not getattr(user, "is_platform_admin", False)
+                and module_code not in enabled_codes
+            ):
+                raise PermissionDenied("This setting requires a licensed module.")
+            return view(request, *args, **kwargs)
+
+        return check_license
+
+    return decorate
+
+
+def platform_console_only(view):
+    @wraps(view)
+    def check_workspace(request, *args, **kwargs):
+        if (
+            getattr(request, "tenant", None) is not None
+            and not getattr(request.user, "is_platform_admin", False)
+        ):
+            raise PermissionDenied("System information is available to platform administrators only.")
+        return view(request, *args, **kwargs)
+
+    return check_workspace
 
 
 def _settings():
@@ -97,15 +225,27 @@ def index(request):
         "integrations": enabled_integrations,
         "sso": SsoSetting.objects.filter(enabled=1).count(),
     }
+    if getattr(request, "tenant", None) is not None:
+        stats["users"] = TenantMembership.objects.filter(
+            tenant=request.tenant, status="active"
+        ).count()
+        stats["roles"] = _role_queryset(request).count()
+        module_keys = _module_key_scope(request)
+        stats["permissions"] = Permission.objects.filter(
+            module__in=module_keys or ()
+        ).count()
+    module_keys = _module_key_scope(request)
+    identity_modules = _licensed_identity_modules(request)
+    scope_label = _settings_scope_label(request)
     groups = [
         {
             "title": "General",
             "icon": "sliders-h",
             "cards": [
                 ("Company Settings", "Identity, currency, tax and document defaults.", "/settings/company", "building", "brand"),
-                ("User Management", "Create accounts, assign roles and control status.", "/settings/users", "users", "blue"),
-                ("Roles & Permissions", "Define roles and module-level permissions.", "/settings/roles", "user-shield", "violet"),
-                ("Multi-Role Manager", "Give users additional roles across modules.", "/settings/multi-roles", "user-tag", "amber"),
+                (f"{scope_label} Users", "Manage workspace members and assign roles for licensed modules.", "/settings/users", "users", "blue"),
+                (f"{scope_label} Roles & Permissions", "Define roles using permissions from licensed modules.", "/settings/roles", "user-shield", "violet"),
+                ("Additional Roles", "Assign extra roles within licensed modules.", "/settings/multi-roles", "user-tag", "amber"),
                 ("Module Access", "Per-user module, submodule and project scopes.", "/settings/access", "key", "blue"),
             ],
         },
@@ -113,8 +253,8 @@ def index(request):
             "title": "Communication",
             "icon": "envelope",
             "cards": [
-                ("Email Settings", "SMTP server, sender identity and delivery test.", "/settings/email", "envelope-open-text", "green"),
-                ("Sender Identities", "A no-reply address and mailbox per module.", "/settings/email-identities", "at", "violet"),
+                ("Email Settings", "Workspace mail server, default sender and delivery test.", "/settings/email", "envelope-open-text", "green"),
+                ("Sender Identities", "A sender identity for each licensed module.", "/settings/email-identities", "at", "violet"),
                 ("Email Templates", "Customise transactional email subjects and bodies.", "/settings/email-templates", "file-lines", "blue"),
             ],
         },
@@ -122,10 +262,10 @@ def index(request):
             "title": "Integrations",
             "icon": "plug",
             "cards": [
-                ("Zoho Presence", "Sync mailbox presence with attendance.", "/settings/zoho", "cloud", "red"),
-                ("eTIMS", "KRA electronic tax invoice configuration.", "/settings/etims", "receipt", "green"),
-                ("POS & Tills", "Tender types, discounts, refunds and receipt policy.", "/settings/pos", "cash-register", "blue"),
-                ("Endpoint Agents", "Discovery cadence, token lifetime and retention.", "/settings/agents", "desktop", "green"),
+                ("Zoho Presence", "Sync mailbox presence with attendance.", "/settings/zoho", "cloud", "red", "SORA_HR"),
+                ("eTIMS", "KRA electronic tax invoice configuration.", "/settings/etims", "receipt", "green", "SORA_FINANCE"),
+                ("POS & Tills", "Tender types, discounts, refunds and receipt policy.", "/settings/pos", "cash-register", "blue", "SORA_POS"),
+                ("Endpoint Agents", "Discovery cadence, token lifetime and retention.", "/settings/agents", "desktop", "green", "SORA_ASSET_MANAGEMENT"),
                 ("AI Assistant", "OpenAI credentials, model and availability.", "/settings/openai", "robot", "violet"),
                 ("Single Sign-On", "OAuth providers for external identity.", "/settings/sso", "id-card", "amber"),
             ],
@@ -139,14 +279,40 @@ def index(request):
             ],
         },
     ]
+    enabled_codes = getattr(request, "enabled_module_codes", None)
+    if enabled_codes is not None:
+        for group in groups:
+            group["cards"] = [
+                card
+                for card in group["cards"]
+                if len(card) < 6 or card[5] in enabled_codes
+            ]
+        groups[1]["cards"] = [
+            card
+            for card in groups[1]["cards"]
+            if card[0] != "Sender Identities" or len(identity_modules or []) >= 2
+        ]
+        groups = [
+            group
+            for group in groups
+            if group["cards"] and group["title"] != "System"
+        ]
     return render(
         request,
         "settings/index.html",
         {
-            "page_title": "Settings - SORA ERP",
+            "page_title": "Settings - Velldot ERP",
             "settings": settings,
             "stats": stats,
             "groups": groups,
+            "enabled_module_codes": enabled_codes,
+            "scope_label": scope_label,
+            "sender_identity_count": (
+                EmailIdentity.objects.filter(module__in=identity_modules).count()
+                if identity_modules is not None
+                else EmailIdentity.objects.count()
+            ),
+            "is_full_erp_stack": enabled_codes is None or len(enabled_codes) > 2,
         },
     )
 
@@ -182,7 +348,7 @@ def company(request):
         request,
         "settings/company.html",
         {
-            "page_title": "Company Settings - SORA ERP",
+            "page_title": "Company Settings - Velldot ERP",
             "form": form,
             "settings": settings,
             "current_url": "settings/company",
@@ -197,6 +363,13 @@ def users(request):
     role_filter = request.GET.get("role") or ""
     status_filter = request.GET.get("status") or ""
     queryset = User.objects.all()
+    role_ids = _licensed_role_ids(_module_key_scope(request))
+    membership_statuses = {}
+    if getattr(request, "tenant", None) is not None:
+        memberships = TenantMembership.objects.filter(tenant=request.tenant)
+        membership_statuses = dict(memberships.values_list("user_id", "status"))
+        tenant_user_ids = list(membership_statuses)
+        queryset = queryset.filter(id__in=tenant_user_ids)
     if query:
         queryset = queryset.filter(
             Q(username__icontains=query)
@@ -207,16 +380,36 @@ def users(request):
     if role_filter:
         queryset = queryset.filter(role=role_filter)
     if status_filter:
-        queryset = queryset.filter(status=status_filter)
+        if membership_statuses:
+            user_ids_with_status = [
+                user_id
+                for user_id, status in membership_statuses.items()
+                if status == status_filter
+            ]
+            queryset = queryset.filter(id__in=user_ids_with_status)
+        else:
+            queryset = queryset.filter(status=status_filter)
     page_obj = paginate(request, queryset.order_by("first_name", "last_name", "id"), 15)
     role_names = dict(Role.objects.values_list("id", "display_name"))
     assignments: dict[int, list[str]] = {}
     for user_id, role_id in UserRole.objects.filter(
-        user_id__in=[user.id for user in page_obj]
+        user_id__in=[user.id for user in page_obj],
+        **({"role_id__in": role_ids} if role_ids is not None else {}),
     ).values_list("user_id", "role_id"):
         assignments.setdefault(user_id, []).append(role_names.get(role_id, str(role_id)))
     for user in page_obj:
         user.assigned_roles = assignments.get(user.id, [])
+        membership_status = membership_statuses.get(user.id)
+        user.workspace_status_label = (
+            dict(TenantMembership._meta.get_field("status").choices).get(
+                membership_status, membership_status
+            )
+            if membership_status
+            else user.get_status_display()
+        )
+        user.workspace_role_label = dict(_primary_role_choices(request)).get(
+            user.role, "Role assignment needs review"
+        )
         user.employee = (
             Employee.objects.filter(id=user.employee_id).first()
             if user.employee_id
@@ -226,37 +419,104 @@ def users(request):
         request,
         "settings/users.html",
         {
-            "page_title": "User Management - SORA ERP",
+            "page_title": "User Management - Velldot ERP",
             "page_obj": page_obj,
             "users": page_obj.object_list,
             "query": query,
             "role_filter": role_filter,
             "status_filter": status_filter,
-            "role_choices": User.ROLE_CHOICES,
-            "status_choices": User.STATUS_CHOICES,
+            "role_choices": _primary_role_choices(request),
+            "status_choices": (
+                TenantMembership._meta.get_field("status").choices
+                if membership_statuses
+                else User.STATUS_CHOICES
+            ),
+            "scope_label": _settings_scope_label(request),
+            "sender_identity_available": (
+                _licensed_identity_modules(request) is None
+                or len(_licensed_identity_modules(request)) >= 2
+            ),
         },
     )
 
 
 def _user_form(request, user: User | None = None):
+    roles = _role_queryset(request)
+    role_ids = list(roles.values_list("id", flat=True))
+    tenant = getattr(request, "tenant", None)
+    membership = (
+        TenantMembership.objects.filter(tenant=tenant, user=user).first()
+        if tenant is not None and user is not None
+        else None
+    )
     if request.method == "POST":
-        form = UserForm(request.POST, instance=user)
+        form = UserForm(
+            request.POST,
+            instance=user,
+            role_choices=_primary_role_choices(request),
+            role_ids=role_ids,
+            tenant_scoped=tenant is not None,
+            membership=membership,
+        )
+        if (
+            tenant is not None
+            and user is None
+            and tenant.max_users
+            and TenantMembership.objects.filter(
+                tenant=tenant, status="active"
+            ).count()
+            >= tenant.max_users
+        ):
+            form.add_error(
+                None,
+                f"This workspace has reached its {tenant.max_users}-user license limit.",
+            )
         if form.is_valid():
             saved = form.save()
+            if tenant is not None:
+                workspace_membership, created = TenantMembership.objects.get_or_create(
+                    tenant=tenant,
+                    user=saved,
+                    defaults={
+                        "role": "member",
+                        "status": form.cleaned_data["membership_status"],
+                    },
+                )
+                if not created:
+                    workspace_membership.status = form.cleaned_data[
+                        "membership_status"
+                    ]
+                    workspace_membership.save(update_fields=["status"])
             action = "updated" if user else "created"
             messages.success(request, f"User {saved.email} {action}.")
             return redirect("/settings/users")
         messages.error(request, "Please correct the highlighted fields.")
     else:
-        form = UserForm(instance=user)
+        form = UserForm(
+            instance=user,
+            role_choices=_primary_role_choices(request),
+            role_ids=role_ids,
+            tenant_scoped=tenant is not None,
+            membership=membership,
+        )
     return render(
         request,
         "settings/user_form.html",
         {
-            "page_title": ("Edit User" if user else "Create User") + " - SORA ERP",
+            "page_title": (
+                ("Edit " if user else "Create ")
+                + _settings_scope_label(request)
+                + " user - Velldot ERP"
+            ),
             "form": form,
             "user_obj": user,
             "current_url": "settings/users",
+            "scope_label": _settings_scope_label(request),
+            "tenant_scoped": tenant is not None,
+            "sender_identity_available": (
+                _licensed_identity_modules(request) is None
+                or len(_licensed_identity_modules(request)) >= 2
+            ),
         },
     )
 
@@ -270,7 +530,13 @@ def user_create(request):
 @login_required
 @admin_required
 def user_edit(request, id):
-    return _user_form(request, get_object_or_404(User, pk=id))
+    user = get_object_or_404(User, pk=id)
+    tenant = getattr(request, "tenant", None)
+    if tenant is not None and not TenantMembership.objects.filter(
+        tenant=tenant, user=user, status="active"
+    ).exists():
+        raise PermissionDenied("This user is not an active member of this workspace.")
+    return _user_form(request, user)
 
 
 @login_required
@@ -281,6 +547,18 @@ def user_delete(request, id):
     user = get_object_or_404(User, pk=id)
     if user.id == request.user.id:
         messages.error(request, "You cannot delete your own account.")
+        return redirect("/settings/users")
+    tenant = getattr(request, "tenant", None)
+    if tenant is not None:
+        membership = get_object_or_404(
+            TenantMembership, tenant=tenant, user=user
+        )
+        membership.status = "disabled"
+        membership.save(update_fields=["status"])
+        messages.success(
+            request,
+            f"{user.email} was removed from this workspace. Their account in other workspaces is unchanged.",
+        )
         return redirect("/settings/users")
     if user.role in {"admin", "super_admin"} and User.objects.filter(
         role__in=["admin", "super_admin"], status="active"
@@ -294,9 +572,100 @@ def user_delete(request, id):
     return redirect("/settings/users")
 
 
-def _permission_groups():
+def _permission_module_scope(request):
+    module_keys = _module_key_scope(request)
+    return module_keys
+
+
+def _module_key_scope(request):
+    enabled_codes = getattr(request, "enabled_module_codes", None)
+    if enabled_codes is None or getattr(request.user, "is_platform_admin", False):
+        return None
+    return tuple(
+        key
+        for code in enabled_codes
+        for key in LICENSED_CODE_MODULES.get(code, ())
+    )
+
+
+def _licensed_identity_modules(request):
+    enabled_codes = getattr(request, "enabled_module_codes", None)
+    if enabled_codes is None:
+        return None
+    if len(enabled_codes) < 2:
+        return []
+    return {
+        LICENSED_IDENTITY_MODULES[code]
+        for code in enabled_codes
+        if code in LICENSED_IDENTITY_MODULES
+    }
+
+
+def _settings_scope_label(request):
+    modules = _module_key_scope(request)
+    if modules is None:
+        return "ERP"
+    names = [MODULE_LABELS.get(key, key.title()) for key in modules]
+    if not names:
+        return "Workspace"
+    if len(names) <= 2:
+        return " & ".join(names)
+    return f"{len(names)} licensed modules"
+
+
+def _licensed_role_ids(module_keys):
+    if module_keys is None:
+        return None
+    allowed_permission_ids = set(
+        Permission.objects.filter(module__in=module_keys).values_list("id", flat=True)
+    )
+    permission_modules = dict(Permission.objects.values_list("id", "module"))
+    role_permissions: dict[int, set[int]] = defaultdict(set)
+    for role_id, permission_id in RolePermission.objects.values_list(
+        "role_id", "permission_id"
+    ):
+        role_permissions[role_id].add(permission_id)
+    allowed_modules = set(module_keys)
+    scoped_role_ids = {
+        role_id
+        for role_id, permission_ids in role_permissions.items()
+        if permission_ids
+        and permission_ids <= allowed_permission_ids
+        and {
+            permission_modules[permission_id]
+            for permission_id in permission_ids
+            if permission_id in permission_modules
+        }
+        <= allowed_modules
+    }
+    scoped_role_ids.update(
+        set(Role.objects.values_list("id", flat=True)) - set(role_permissions)
+    )
+    return scoped_role_ids
+
+
+def _role_queryset(request):
+    role_ids = _licensed_role_ids(_module_key_scope(request))
+    roles = Role.objects.order_by("display_name")
+    return roles if role_ids is None else roles.filter(id__in=role_ids)
+
+
+def _primary_role_choices(request):
+    module_keys = _module_key_scope(request)
+    if module_keys is None:
+        return User.ROLE_CHOICES
+    choices = [("admin", "Workspace Administrator")]
+    for module_key in module_keys:
+        choices.extend(MODULE_PRIMARY_ROLES.get(module_key, ()))
+    return list(dict(choices).items())
+
+
+def _permission_groups(permission_modules=None):
     groups: dict[str, list[Permission]] = {}
-    for permission in Permission.objects.order_by("module", "action"):
+    permissions = Permission.objects.order_by("module", "action")
+    if permission_modules is not None:
+        permissions = permissions.filter(module__in=permission_modules)
+    for permission in permissions:
         groups.setdefault(permission.module, []).append(permission)
     return [
         {"module": module.title(), "key": module, "permissions": perms}
@@ -307,14 +676,25 @@ def _permission_groups():
 @login_required
 @admin_required
 def roles(request):
-    rows = list(Role.objects.order_by("name"))
+    permission_modules = _permission_module_scope(request)
+    role_ids = _licensed_role_ids(permission_modules)
+    rows = list(
+        Role.objects.order_by("name")
+        if role_ids is None
+        else Role.objects.filter(id__in=role_ids).order_by("name")
+    )
     assigned_counts = dict(
         UserRole.objects.values("role_id").annotate(total=Count("id")).values_list(
             "role_id", "total"
         )
     )
+    permission_rows = RolePermission.objects.all()
+    if permission_modules is not None:
+        permission_rows = permission_rows.filter(
+            permission__module__in=permission_modules
+        )
     permission_counts = dict(
-        RolePermission.objects.values("role_id")
+        permission_rows.values("role_id")
         .annotate(total=Count("id"))
         .values_list("role_id", "total")
     )
@@ -325,24 +705,32 @@ def roles(request):
         request,
         "settings/roles.html",
         {
-            "page_title": "Roles & Permissions - SORA ERP",
+            "page_title": "Roles & Permissions - Velldot ERP",
             "roles": rows,
-            "permission_groups": _permission_groups(),
+            "permission_groups": _permission_groups(permission_modules),
             "current_url": "settings/roles",
+            "scope_label": _settings_scope_label(request),
+            "sender_identity_available": (
+                _licensed_identity_modules(request) is None
+                or len(_licensed_identity_modules(request)) >= 2
+            ),
         },
     )
 
 
 def _role_form(request, role: Role | None = None):
+    permission_modules = _permission_module_scope(request)
     if request.method == "POST":
-        form = RoleForm(request.POST, instance=role)
+        form = RoleForm(
+            request.POST, instance=role, permission_modules=permission_modules
+        )
         if form.is_valid():
             saved = form.save()
             messages.success(request, f"Role {saved.display_name} saved.")
             return redirect("/settings/roles")
         messages.error(request, "Please correct the highlighted fields.")
     else:
-        form = RoleForm(instance=role)
+        form = RoleForm(instance=role, permission_modules=permission_modules)
     selected = set(form["permissions"].value() or []) if form.is_bound else set(
         form.fields["permissions"].initial or []
     )
@@ -354,12 +742,17 @@ def _role_form(request, role: Role | None = None):
         request,
         "settings/role_form.html",
         {
-            "page_title": ("Edit Role" if role else "Create Role") + " - SORA ERP",
+            "page_title": ("Edit Role" if role else "Create Role") + " - Velldot ERP",
             "form": form,
             "role": role,
-            "permission_groups": _permission_groups(),
+            "permission_groups": _permission_groups(permission_modules),
             "selected_permissions": selected,
             "current_url": "settings/roles",
+            "scope_label": _settings_scope_label(request),
+            "sender_identity_available": (
+                _licensed_identity_modules(request) is None
+                or len(_licensed_identity_modules(request)) >= 2
+            ),
         },
     )
 
@@ -373,7 +766,9 @@ def role_create(request):
 @login_required
 @admin_required
 def role_edit(request, id):
-    return _role_form(request, get_object_or_404(Role, pk=id))
+    role_ids = _licensed_role_ids(_permission_module_scope(request))
+    queryset = Role.objects.all() if role_ids is None else Role.objects.filter(id__in=role_ids)
+    return _role_form(request, get_object_or_404(queryset, pk=id))
 
 
 @login_required
@@ -381,7 +776,9 @@ def role_edit(request, id):
 def role_delete(request, id):
     if request.method != "POST":
         return redirect("/settings/roles")
-    role = get_object_or_404(Role, pk=id)
+    role_ids = _licensed_role_ids(_permission_module_scope(request))
+    queryset = Role.objects.all() if role_ids is None else Role.objects.filter(id__in=role_ids)
+    role = get_object_or_404(queryset, pk=id)
     if UserRole.objects.filter(role_id=role.id).exists():
         messages.error(request, "This role is assigned to users; unassign it first.")
         return redirect("/settings/roles")
@@ -395,28 +792,45 @@ def role_delete(request, id):
 @login_required
 @admin_required
 def multi_roles(request):
+    roles_queryset = _role_queryset(request)
+    scoped_role_ids = list(roles_queryset.values_list("id", flat=True))
+    primary_roles = _primary_role_choices(request)
     if request.method == "POST":
-        user = get_object_or_404(User, pk=request.POST.get("user_id"))
+        user_queryset = User.objects.all()
+        tenant = getattr(request, "tenant", None)
+        if tenant is not None:
+            tenant_user_ids = TenantMembership.objects.filter(
+                tenant=tenant
+            ).values_list("user_id", flat=True)
+            user_queryset = user_queryset.filter(id__in=tenant_user_ids)
+        user = get_object_or_404(user_queryset, pk=request.POST.get("user_id"))
         primary_role = request.POST.get("primary_role") or ""
-        valid_roles = {choice[0] for choice in User.ROLE_CHOICES}
+        valid_roles = {choice[0] for choice in primary_roles}
         if primary_role not in valid_roles:
             messages.error(request, "Select a valid primary role.")
             return redirect("/settings/multi-roles")
         user.role = primary_role
         user.save(update_fields=["role", "updated_at"])
-        role_ids = request.POST.getlist("additional_roles")
+        submitted_role_ids = request.POST.getlist("additional_roles")
         valid_ids = set(
-            Role.objects.filter(id__in=role_ids).values_list("id", flat=True)
+            roles_queryset.filter(id__in=submitted_role_ids).values_list("id", flat=True)
         )
-        UserRole.objects.filter(user_id=user.id).delete()
+        scoped_assignments = UserRole.objects.filter(user_id=user.id)
+        scoped_assignments = scoped_assignments.filter(role_id__in=scoped_role_ids)
+        scoped_assignments.delete()
         for role_id in valid_ids:
             UserRole.objects.get_or_create(user_id=user.id, role_id=role_id)
         messages.success(request, f"Roles updated for {user.get_full_name()}.")
         return redirect("/settings/multi-roles")
 
     rows = []
-    role_choices = list(Role.objects.order_by("display_name"))
+    role_choices = list(roles_queryset)
     users_qs = User.objects.order_by("first_name", "last_name", "id")
+    if getattr(request, "tenant", None) is not None:
+        tenant_user_ids = TenantMembership.objects.filter(
+            tenant=request.tenant
+        ).values_list("user_id", flat=True)
+        users_qs = users_qs.filter(id__in=tenant_user_ids)
     for user in users_qs:
         rows.append(
             {
@@ -433,33 +847,37 @@ def multi_roles(request):
         request,
         "settings/multi_roles.html",
         {
-            "page_title": "Multi-Role Manager - SORA ERP",
+            "page_title": "Multi-Role Manager - Velldot ERP",
             "rows": rows,
             "roles": role_choices,
-            "primary_roles": User.ROLE_CHOICES,
+            "primary_roles": primary_roles,
             "current_url": "settings/multi-roles",
         },
     )
 
 
-def _submodule_map() -> dict:
+def _submodule_map(module_keys=None) -> dict:
     return {
         key: [
             {"value": code, "label": label}
             for code, label in row["submodules"]
         ]
         for key, row in MODULE_CATALOG.items()
+        if module_keys is None or key in module_keys
     }
 
 
 @login_required
 @admin_required
 def module_access(request):
+    module_keys = _module_key_scope(request)
     grants = list(
         ModuleAccessGrant.objects.select_related("user", "project").order_by(
             "user__first_name", "user__last_name", "module", "submodule"
         )
     )
+    if module_keys is not None:
+        grants = [row for row in grants if row.module in module_keys]
     user_filter = request.GET.get("user") or ""
     module_filter = request.GET.get("module") or ""
     if user_filter.isdigit():
@@ -477,14 +895,23 @@ def module_access(request):
     users = User.objects.filter(status="active").order_by(
         "first_name", "last_name", "email"
     )
+    if getattr(request, "tenant", None) is not None:
+        tenant_user_ids = TenantMembership.objects.filter(
+            tenant=request.tenant, status="active"
+        ).values_list("user_id", flat=True)
+        users = users.filter(id__in=tenant_user_ids)
     return render(
         request,
         "settings/module_access.html",
         {
-            "page_title": "Module Access - SORA ERP",
+            "page_title": "Module Access - Velldot ERP",
             "grants": grants,
             "users": users,
-            "modules": MODULE_CATALOG,
+            "modules": {
+                key: row
+                for key, row in MODULE_CATALOG.items()
+                if module_keys is None or key in module_keys
+            },
             "user_filter": user_filter,
             "module_filter": module_filter,
             "stats": {
@@ -502,9 +929,16 @@ def module_access(request):
 @admin_required
 def module_access_form(request, id=None):
     grant = get_object_or_404(ModuleAccessGrant, pk=id) if id else None
+    module_keys = _module_key_scope(request)
+    if module_keys is not None and grant and grant.module not in module_keys:
+        raise PermissionDenied("This access grant is outside the licensed modules.")
     if request.method == "POST":
         form = ModuleAccessGrantForm(
-            request.POST, instance=grant, granted_by=request.user
+            request.POST,
+            instance=grant,
+            granted_by=request.user,
+            module_keys=module_keys,
+            tenant=getattr(request, "tenant", None),
         )
         if form.is_valid():
             saved = form.save()
@@ -515,19 +949,23 @@ def module_access_form(request, id=None):
             return redirect("/settings/access")
         messages.error(request, "Please correct the highlighted fields.")
     else:
-        form = ModuleAccessGrantForm(instance=grant)
+        form = ModuleAccessGrantForm(
+            instance=grant,
+            module_keys=module_keys,
+            tenant=getattr(request, "tenant", None),
+        )
     return render(
         request,
         "settings/module_access_form.html",
         {
             "page_title": (
-                "Edit Module Access - SORA ERP"
+                "Edit Module Access - Velldot ERP"
                 if grant
-                else "New Module Access - SORA ERP"
+                else "New Module Access - Velldot ERP"
             ),
             "form": form,
             "grant": grant,
-            "submodule_map": _submodule_map(),
+            "submodule_map": _submodule_map(module_keys),
             "current_url": "settings/access",
         },
     )
@@ -538,6 +976,9 @@ def module_access_form(request, id=None):
 @require_POST
 def module_access_delete(request, id):
     grant = get_object_or_404(ModuleAccessGrant, pk=id)
+    module_keys = _module_key_scope(request)
+    if module_keys is not None and grant.module not in module_keys:
+        raise PermissionDenied("This access grant is outside the licensed modules.")
     label = f"{grant.user.email} · {MODULE_LABELS.get(grant.module, grant.module)}"
     grant.delete()
     messages.success(request, f"Access grant removed for {label}.")
@@ -555,9 +996,9 @@ def _send_test_email(config: dict, recipient: str):
         timeout=15,
     )
     message = EmailMessage(
-        subject="Test email from SORA ERP",
+        subject="Test email from Velldot ERP",
         body=(
-            "This is a test message from SORA ERP.\n\n"
+            "This is a test message from Velldot ERP.\n\n"
             f"Sent at {timezone.localtime():%Y-%m-%d %H:%M:%S}."
         ),
         from_email=f"{config['from_name']} <{config['from_address']}>",
@@ -595,14 +1036,29 @@ def email_settings(request):
         messages.error(request, "Please correct the highlighted fields.")
     else:
         form = EmailSettingsForm(initial_settings=settings)
+    identity_modules = _licensed_identity_modules(request)
+    identity_module_labels = [
+        label
+        for code, label in EMAIL_IDENTITY_MODULES
+        if identity_modules is None or code in identity_modules
+    ]
     return render(
         request,
         "settings/email.html",
         {
-            "page_title": "Email Settings - SORA ERP",
+            "page_title": "Email Settings - Velldot ERP",
             "form": form,
             "settings": settings,
-            "identity_count": EmailIdentity.objects.count(),
+            "identity_count": (
+                EmailIdentity.objects.filter(module__in=identity_modules).count()
+                if identity_modules is not None
+                else EmailIdentity.objects.count()
+            ),
+            "identity_modules": identity_modules,
+            "identity_module_labels": identity_module_labels,
+            "sender_identity_available": (
+                identity_modules is None or len(identity_modules) >= 2
+            ),
             "current_url": "settings/email",
         },
     )
@@ -611,9 +1067,13 @@ def email_settings(request):
 @login_required
 @admin_required
 def email_identities(request):
-    identities = list(
-        EmailIdentity.objects.order_by("module", "-is_default", "name")
-    )
+    identity_modules = _licensed_identity_modules(request)
+    if identity_modules is not None and len(identity_modules) < 2:
+        return redirect("/settings/email")
+    identity_query = EmailIdentity.objects.order_by("module", "-is_default", "name")
+    if identity_modules is not None:
+        identity_query = identity_query.filter(module__in=identity_modules)
+    identities = list(identity_query)
     labels = dict(EMAIL_IDENTITY_MODULES)
     for identity in identities:
         identity.module_label = labels.get(identity.module, identity.module.title())
@@ -621,7 +1081,7 @@ def email_identities(request):
         request,
         "settings/email_identities.html",
         {
-            "page_title": "Sender Identities - SORA ERP",
+            "page_title": "Sender Identities - Velldot ERP",
             "identities": identities,
             "stats": {
                 "total": len(identities),
@@ -630,7 +1090,13 @@ def email_identities(request):
                 "inbound": sum(1 for row in identities if row.imap_host),
                 "modules": len({row.module for row in identities}),
             },
-            "module_count": len(EMAIL_IDENTITY_MODULES),
+            "module_count": len(identity_modules) if identity_modules is not None else len(EMAIL_IDENTITY_MODULES),
+            "identity_modules": identity_modules,
+            "identity_module_labels": [
+                label
+                for code, label in EMAIL_IDENTITY_MODULES
+                if identity_modules is None or code in identity_modules
+            ],
             "current_url": "settings/email-identities",
         },
     )
@@ -639,24 +1105,37 @@ def email_identities(request):
 @login_required
 @admin_required
 def email_identity_form(request, id=None):
+    identity_modules = _licensed_identity_modules(request)
+    if identity_modules is not None and len(identity_modules) < 2:
+        return redirect("/settings/email")
     identity = get_object_or_404(EmailIdentity, pk=id) if id else None
+    if (
+        identity is not None
+        and identity_modules is not None
+        and identity.module not in identity_modules
+    ):
+        raise PermissionDenied("This sender identity is not available for the workspace's licensed modules.")
     if request.method == "POST":
-        form = EmailIdentityForm(request.POST, instance=identity)
+        form = EmailIdentityForm(
+            request.POST, instance=identity, identity_modules=identity_modules
+        )
         if form.is_valid():
             saved = form.save()
             messages.success(request, f"Sender identity {saved.name} saved.")
             return redirect("/settings/email-identities")
         messages.error(request, "Please correct the highlighted fields.")
     else:
-        form = EmailIdentityForm(instance=identity)
+        form = EmailIdentityForm(
+            instance=identity, identity_modules=identity_modules
+        )
     return render(
         request,
         "settings/email_identity_form.html",
         {
             "page_title": (
-                "Edit Sender Identity - SORA ERP"
+                "Edit Sender Identity - Velldot ERP"
                 if identity
-                else "New Sender Identity - SORA ERP"
+                else "New Sender Identity - Velldot ERP"
             ),
             "form": form,
             "identity": identity,
@@ -665,11 +1144,24 @@ def email_identity_form(request, id=None):
     )
 
 
+def _get_scoped_identity(request, id):
+    identity_modules = _licensed_identity_modules(request)
+    if identity_modules is not None and len(identity_modules) < 2:
+        return None
+    queryset = EmailIdentity.objects.all()
+    if identity_modules is not None:
+        queryset = queryset.filter(module__in=identity_modules)
+    return get_object_or_404(queryset, pk=id)
+
+
 @login_required
 @admin_required
 @require_POST
 def email_identity_delete(request, id):
-    identity = get_object_or_404(EmailIdentity, pk=id)
+    identity_modules = _licensed_identity_modules(request)
+    if identity_modules is not None and len(identity_modules) < 2:
+        return redirect("/settings/email")
+    identity = _get_scoped_identity(request, id)
     name = identity.name
     identity.delete()
     messages.success(request, f"Sender identity {name} deleted.")
@@ -680,7 +1172,10 @@ def email_identity_delete(request, id):
 @admin_required
 @require_POST
 def email_identity_test(request, id):
-    identity = get_object_or_404(EmailIdentity, pk=id)
+    identity_modules = _licensed_identity_modules(request)
+    if identity_modules is not None and len(identity_modules) < 2:
+        return redirect("/settings/email")
+    identity = _get_scoped_identity(request, id)
     recipient = (request.POST.get("recipient") or request.user.email or "").strip()
     ok, detail = verify_identity(identity, recipient or None)
     if ok:
@@ -701,7 +1196,7 @@ def email_templates(request):
         request,
         "settings/email_templates.html",
         {
-            "page_title": "Email Templates - SORA ERP",
+            "page_title": "Email Templates - Velldot ERP",
             "templates": templates,
             "current_url": "settings/email-templates",
         },
@@ -725,7 +1220,7 @@ def email_template_edit(request, id):
         request,
         "settings/email_template_form.html",
         {
-            "page_title": "Edit Email Template - SORA ERP",
+            "page_title": "Edit Email Template - Velldot ERP",
             "form": form,
             "template": template,
             "current_url": "settings/email-templates",
@@ -759,7 +1254,7 @@ def _integration_view(
         request,
         template,
         {
-            "page_title": f"{title} - SORA ERP",
+            "page_title": f"{title} - Velldot ERP",
             "form": form,
             "settings": settings,
             "current_url": request.path.strip("/"),
@@ -769,6 +1264,7 @@ def _integration_view(
 
 @login_required
 @admin_required
+@licensed_module_required("SORA_FINANCE")
 def etims(request):
     from apps.core.etims import (
         get_config,
@@ -840,7 +1336,7 @@ def etims(request):
         request,
         "settings/etims.html",
         {
-            "page_title": "eTIMS Settings - SORA ERP",
+            "page_title": "eTIMS Settings - Velldot ERP",
             "form": form,
             "settings": settings,
             "current_url": "settings/etims",
@@ -854,6 +1350,7 @@ def etims(request):
 
 @login_required
 @admin_required
+@licensed_module_required("SORA_POS")
 def pos_settings(request):
     from apps.pos.accounting import mapping_context, validate_mapping
     from apps.pos.models import PosPaymentMethod
@@ -923,7 +1420,7 @@ def pos_settings(request):
         request,
         "settings/pos.html",
         {
-            "page_title": "POS Settings - SORA ERP",
+            "page_title": "POS Settings - Velldot ERP",
             "policy_form": policy_form,
             "method_form": method_form,
             "methods": methods,
@@ -937,6 +1434,7 @@ def pos_settings(request):
 
 @login_required
 @admin_required
+@licensed_module_required("SORA_ASSET_MANAGEMENT")
 def agent_settings(request):
     from apps.assets import agent_services
     from apps.assets.models import AssetAgent, AssetSoftware
@@ -955,7 +1453,7 @@ def agent_settings(request):
         request,
         "settings/agents.html",
         {
-            "page_title": "Endpoint Agent Settings - SORA ERP",
+            "page_title": "Endpoint Agent Settings - Velldot ERP",
             "form": form,
             "policy": agent_services.agent_policy(),
             "server_url": request.build_absolute_uri("/").rstrip("/"),
@@ -989,6 +1487,7 @@ def openai_settings(request):
 
 @login_required
 @admin_required
+@licensed_module_required("SORA_HR")
 def zoho(request):
     def test(values):
         if not values.get("zoho_presence_enabled"):
@@ -1057,7 +1556,7 @@ def sso(request):
         request,
         "settings/sso.html",
         {
-            "page_title": "Single Sign-On - SORA ERP",
+            "page_title": "Single Sign-On - Velldot ERP",
             "providers": providers,
             "current_url": "settings/sso",
         },
@@ -1090,6 +1589,7 @@ def _database_info():
 
 @login_required
 @admin_required
+@platform_console_only
 def system(request):
     permissions = get_access(request.user)
     module_rows = [
@@ -1120,7 +1620,7 @@ def system(request):
         request,
         "settings/system.html",
         {
-            "page_title": "System Information - SORA ERP",
+            "page_title": "System Information - Velldot ERP",
             "database": _database_info(),
             "counts": counts,
             "modules": module_rows,

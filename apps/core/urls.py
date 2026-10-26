@@ -7,6 +7,7 @@ urlpatterns = [
     path("login", views.login_view, name="login"),
     path("login/verify", views.login_verify, name="login_verify"),
     path("logout", views.logout_view, name="logout"),
+    path("documentation/", views.documentation, name="documentation"),
     path("password-reset", views.password_reset_request, name="password_reset"),
     path(
         "password-reset/confirm/<uidb64>/<token>",

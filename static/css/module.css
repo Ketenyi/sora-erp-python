@@ -12,7 +12,7 @@
     font-weight: 600;
     margin: 0;
 }
-.page-head h1 i { color: var(--brand, #FFD700); margin-right: 10px; }
+.page-head h1 i { color: var(--brand, #126EF5); margin-right: 10px; }
 .page-head p { color: #64748b; font-size: 13px; margin-top: 6px; }
 .page-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
@@ -92,7 +92,7 @@ body[data-theme="dark"] .summary-line.total { color: #fff; border-top-color: #33
 }
 .pagination a { color: #0f172a; text-decoration: none; font-weight: 600; }
 body[data-theme="dark"] .pagination a { color: #e2e8f0; }
-.pagination a:hover { color: #b8860b; }
+.pagination a:hover { color: #0759D1; }
 .pagination .current { color: #64748b; }
 .pagination .disabled { color: #cbd5e1; }
 
@@ -129,7 +129,7 @@ body[data-theme="dark"] .kanban-column { background: #0f172a; }
 body[data-theme="dark"] .kanban-card { background: #1e293b; border-color: #334155; }
 .kanban-card a { color: inherit; text-decoration: none; font-weight: 600; font-size: 13px; }
 .kanban-card .client { color: #64748b; font-size: 12px; margin-top: 4px; }
-.kanban-card .amount { color: #b8860b; font-weight: 700; font-size: 13px; margin-top: 6px; }
+.kanban-card .amount { color: #0759D1; font-weight: 700; font-size: 13px; margin-top: 6px; }
 
 .alert {
     padding: 12px 16px;
@@ -142,7 +142,7 @@ body[data-theme="dark"] .kanban-card { background: #1e293b; border-color: #33415
 .alert-warning { background: #fef3c7; color: #92400e; }
 .alert-info { background: #e0f2fe; color: #075985; }
 
-.empty-state a { color: #b8860b; }
+.empty-state a { color: #0759D1; }
 
 .report-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
 .report-link {
@@ -156,8 +156,8 @@ body[data-theme="dark"] .kanban-card { background: #1e293b; border-color: #33415
     transition: all .2s;
 }
 body[data-theme="dark"] .report-link { background: #1e293b; border-color: #334155; }
-.report-link:hover { border-color: var(--brand, #FFD700); transform: translateY(-2px); }
-.report-link i { color: var(--brand, #FFD700); font-size: 22px; margin-bottom: 10px; display: block; }
+.report-link:hover { border-color: var(--brand, #126EF5); transform: translateY(-2px); }
+.report-link i { color: var(--brand, #126EF5); font-size: 22px; margin-bottom: 10px; display: block; }
 .report-link strong { display: block; font-size: 14px; margin-bottom: 4px; }
 .report-link span { font-size: 12px; color: #64748b; }
 
@@ -195,7 +195,7 @@ body[data-theme="dark"] .item-table textarea {
     background: #f1f5f9;
 }
 body[data-theme="dark"] .tabs a { background: #1e293b; color: #cbd5e1; }
-.tabs a.active { background: var(--brand, #FFD700); color: #1e293b; }
+.tabs a.active { background: var(--brand, #126EF5); color: #1e293b; }
 
 @media print {
     .header, .sidebar, .page-actions, .btn { display: none !important; }

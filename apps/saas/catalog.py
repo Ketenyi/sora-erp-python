@@ -1,15 +1,15 @@
-"""Seed definitions for the SORA Cloud control plane.
+"""Seed definitions for the Velldot Cloud control plane.
 
 The catalogue lives in code so routes and navigation stay in sync with the
 deployed apps, while tenants' licences and prices are stored in the database
-and editable from SORA Cloud Control.
+and editable from Velldot Cloud Control.
 """
 
 MODULE_SEED = [
     {
         "code": "SORA_PROJECTS",
         "name": "Projects",
-        "brand_name": "SORA Projects",
+        "brand_name": "Velldot Projects",
         "description": "Portfolio delivery, Gantt, field expenses, approvals, SLA and project analytics.",
         "icon": "diagram-project",
         "nav_key": "projects",
@@ -21,7 +21,7 @@ MODULE_SEED = [
     {
         "code": "SORA_FINANCE",
         "name": "Finance",
-        "brand_name": "SORA Finance",
+        "brand_name": "Velldot Finance",
         "description": "Invoicing, chart of accounts, journals, ledgers and financial reporting.",
         "icon": "book",
         "nav_key": "finance",
@@ -33,7 +33,7 @@ MODULE_SEED = [
     {
         "code": "SORA_PROCUREMENT",
         "name": "Procurement",
-        "brand_name": "SORA Procurement",
+        "brand_name": "Velldot Procurement",
         "description": "Purchase orders, goods receipts, supplier bills and procurement reporting.",
         "icon": "truck",
         "nav_key": "purchasing",
@@ -45,7 +45,7 @@ MODULE_SEED = [
     {
         "code": "SORA_HR",
         "name": "HR",
-        "brand_name": "SORA HR",
+        "brand_name": "Velldot HR",
         "description": "Employees, payroll, leave, attendance, performance and recruitment.",
         "icon": "users",
         "nav_key": "hr",
@@ -57,7 +57,7 @@ MODULE_SEED = [
     {
         "code": "SORA_INVENTORY",
         "name": "Inventory",
-        "brand_name": "SORA Inventory",
+        "brand_name": "Velldot Inventory",
         "description": "Products, categories, stock movements and inventory reporting.",
         "icon": "boxes",
         "nav_key": "inventory",
@@ -69,7 +69,7 @@ MODULE_SEED = [
     {
         "code": "SORA_SALES_CRM",
         "name": "Sales & CRM",
-        "brand_name": "SORA Sales & CRM",
+        "brand_name": "Velldot Sales & CRM",
         "description": "Quotations, pipeline, clients and vendor relationship management.",
         "icon": "chart-line",
         "nav_key": "sales",
@@ -81,7 +81,7 @@ MODULE_SEED = [
     {
         "code": "SORA_HELPDESK_SLA",
         "name": "Helpdesk & SLA",
-        "brand_name": "SORA Helpdesk & SLA",
+        "brand_name": "Velldot Helpdesk & SLA",
         "description": "Ticket engine, SLA countdowns, preventive health checks and AMC tracking.",
         "icon": "headset",
         "nav_key": "helpdesk",
@@ -93,7 +93,7 @@ MODULE_SEED = [
     {
         "code": "SORA_ASSET_MANAGEMENT",
         "name": "Asset Management",
-        "brand_name": "SORA Asset Management",
+        "brand_name": "Velldot Asset Management",
         "description": "Asset lifecycle, QR check-in/out, depreciation and repair history.",
         "icon": "barcode",
         "nav_key": "assets",
@@ -105,7 +105,7 @@ MODULE_SEED = [
     {
         "code": "SORA_POS",
         "name": "POS",
-        "brand_name": "SORA POS",
+        "brand_name": "Velldot POS",
         "description": "Fast checkout, split payments and real-time inventory and ledger sync.",
         "icon": "cash-register",
         "nav_key": "pos",
@@ -117,7 +117,7 @@ MODULE_SEED = [
     {
         "code": "SORA_SIGNATURES",
         "name": "Signatures",
-        "brand_name": "SORA Signatures",
+        "brand_name": "Velldot Signatures",
         "description": "Email signatures, privacy-first digital cards, rotating QR codes and Apple and Google Wallet passes.",
         "icon": "signature",
         "nav_key": "signatures",
@@ -151,7 +151,7 @@ PLAN_SEED = [
         "code": "business",
         "name": "Business",
         "tagline": "The complete operating system",
-        "description": "Every live SORA module for a connected sales-to-cash operation.",
+        "description": "Every live Velldot module for a connected sales-to-cash operation.",
         "monthly_price": "12000.00",
         "yearly_price": "115200.00",
         "max_users": 50,
@@ -165,7 +165,7 @@ PLAN_SEED = [
         ],
         "features": [
             "Up to 50 users",
-            "All live SORA modules",
+            "All live Velldot modules",
             "Finance, procurement and HR",
             "Priority support",
             "Guided onboarding",
@@ -194,7 +194,7 @@ PLAN_SEED = [
         ],
         "features": [
             "Unlimited users",
-            "Full SORA suite including new modules",
+            "Full Velldot suite including new modules",
             "Dedicated account manager",
             "Custom integrations and data migration",
             "99.9% uptime SLA",
@@ -205,14 +205,14 @@ PLAN_SEED = [
 
 PLATFORM_SETTING_SEED = [
     # Brand
-    ("platform_name", "SORA ERP", "text", "brand", "Platform name", "Shown across the public portal and login.", 10),
+    ("platform_name", "Velldot ERP", "text", "brand", "Platform name", "Shown across the public portal and login.", 10),
     ("platform_tagline", "Run the whole business from one place.", "text", "brand", "Tagline", "", 20),
-    ("support_email", "support@soraerp.com", "email", "brand", "Support email", "Shown on billing and help pages.", 30),
-    ("sales_email", "sales@soraerp.com", "email", "brand", "Sales email", "", 40),
-    ("brand_primary_color", "#FFD700", "color", "brand", "Primary accent colour", "", 50),
-    ("legal_footer", "SORA ERP is operated by Overdott. All rights reserved.", "text", "brand", "Legal footer", "", 60),
+    ("support_email", "support@overdott.com", "email", "brand", "Support email", "Shown on billing and help pages.", 30),
+    ("sales_email", "sales@overdott.com", "email", "brand", "Sales email", "", 40),
+    ("brand_primary_color", "#126EF5", "color", "brand", "Primary accent colour", "", 50),
+    ("legal_footer", "Velldot ERP is operated by Overdott. All rights reserved.", "text", "brand", "Legal footer", "", 60),
     # Custom domains
-    ("platform_domain", "", "text", "domains", "Platform domain", "Apex domain owned by SORA. Tenants cannot claim it or any of its subdomains.", 10),
+    ("platform_domain", "", "text", "domains", "Platform domain", "Apex domain owned by Velldot. Tenants cannot claim it or any of its subdomains.", 10),
     ("domain_target", "", "text", "domains", "DNS target", "CNAME target shown to tenants. Leave blank to use the platform domain or this deployment's host.", 20),
     ("domain_max_per_tenant", "10", "number", "domains", "Domains per workspace", "Maximum number of pending or verified hostnames a tenant can register.", 30),
     ("domain_verify_cooldown", "30", "number", "domains", "Seconds between DNS checks", "Protects the resolver from repeated verification attempts.", 40),
@@ -222,10 +222,10 @@ PLATFORM_SETTING_SEED = [
     ("trial_days", "30", "number", "billing", "Trial length (days)", "Applied to every new self-service signup.", 10),
     ("grace_days", "3", "number", "billing", "Past-due grace period (days)", "", 20),
     ("default_currency", "KES", "text", "billing", "Default currency", "", 30),
-    ("billing_email", "billing@soraerp.com", "email", "billing", "Billing contact email", "", 40),
+    ("billing_email", "billing@overdott.com", "email", "billing", "Billing contact email", "", 40),
     ("invoice_due_days", "7", "number", "billing", "Manual invoice due days", "", 50),
     # Payments
-    ("payment_instructions", "Pay via M-Pesa Paybill or bank transfer, then submit the transaction reference on your billing page. Activation is completed by the SORA billing team within one business day.", "textarea", "payments", "Offline payment instructions", "", 10),
+    ("payment_instructions", "Pay via M-Pesa Paybill or bank transfer, then submit the transaction reference on your billing page. Activation is completed by the Velldot billing team within one business day.", "textarea", "payments", "Offline payment instructions", "", 10),
     ("mpesa_paybill", "", "text", "payments", "M-Pesa paybill", "", 20),
     ("mpesa_account_name", "", "text", "payments", "M-Pesa account name", "", 30),
     ("bank_name", "", "text", "payments", "Bank name", "", 40),
@@ -250,14 +250,14 @@ PLATFORM_SETTING_SEED = [
     ("saas_smtp_user", "", "text", "email", "SMTP username", "", 30),
     ("saas_smtp_password", "", "secret", "email", "SMTP password", "Leave blank to keep the stored password.", 40),
     ("saas_smtp_tls", "true", "bool", "email", "Use TLS", "", 50),
-    ("saas_from_email", "noreply@soraerp.com", "email", "email", "From address", "", 60),
+    ("saas_from_email", "noreply@overdott.com", "email", "email", "From address", "", 60),
     # Security
     ("security_login_max_attempts", "5", "number", "security", "Failed sign-ins before lockout", "Checked per email address within the attempt window.", 10),
     ("security_login_window_minutes", "15", "number", "security", "Attempt window (minutes)", "", 20),
     ("security_login_lockout_minutes", "15", "number", "security", "Lockout duration (minutes)", "", 30),
     ("security_ip_max_attempts", "25", "number", "security", "Failed sign-ins per connection", "Across every account within the attempt window.", 40),
     ("security_session_timeout_minutes", "480", "number", "security", "Session timeout (minutes)", "Applied at sign-in; activity extends the session.", 50),
-    ("security_mfa_required_admins", "false", "bool", "security", "Require MFA for platform administrators", "Administrators must confirm an authenticator before using SORA Cloud.", 60),
+    ("security_mfa_required_admins", "false", "bool", "security", "Require MFA for platform administrators", "Administrators must confirm an authenticator before using Velldot Cloud.", 60),
     ("security_password_reset_max", "5", "number", "security", "Password reset requests per hour", "Per email address and connection.", 70),
     ("security_reset_ttl_minutes", "60", "number", "security", "Password reset link lifetime (minutes)", "", 80),
     ("security_reset_subject", "Reset your {platform} password", "text", "security", "Password reset subject", "Placeholders: {platform} {name}.", 90),
@@ -273,8 +273,8 @@ PLATFORM_SETTING_SEED = [
     ("notify_new_payment", "true", "bool", "notifications", "Email billing on payment submission", "", 20),
     ("notify_trial_expiry", "true", "bool", "notifications", "Email tenants before trial expiry", "", 30),
     # Public website
-    ("site_meta_description", "SORA ERP runs projects, finance, procurement, HR, inventory, sales and support in one modular platform.", "textarea", "site", "Meta description", "Used by search engines and link previews.", 10),
-    ("site_brand_subtitle", "Modular business cloud", "text", "site", "Brand subtitle", "Small line under the logo in the site header and footer.", 15),
+    ("site_meta_description", "Velldot ERP brings projects, finance, procurement, HR, inventory, sales and support together in one modular business platform.", "textarea", "site", "Meta description", "Used by search engines and link previews.", 10),
+    ("site_brand_subtitle", "Business cloud", "text", "site", "Brand subtitle", "Small line under the logo in the site header and footer.", 15),
     ("site_hero_eyebrow", "Modular ERP · 30-day free trial", "text", "site", "Hero eyebrow", "", 20),
     ("site_hero_title", "One platform.", "text", "site", "Hero headline", "", 30),
     ("site_hero_title_accent", "Every part of your business.", "text", "site", "Hero headline accent", "Rendered in the accent colour on a second line.", 35),
@@ -294,18 +294,14 @@ PLATFORM_SETTING_SEED = [
     ("site_step2_body", "We provision a licensed workspace instantly, branded for your company with your own admin account.", "textarea", "site", "Step 2 text", "", 150),
     ("site_step3_title", "Run the business", "text", "site", "Step 3 title", "", 160),
     ("site_step3_body", "Add users, import data and use every module. Upgrade any time — your data stays exactly where it is.", "textarea", "site", "Step 3 text", "", 170),
-    ("site_pricing_kicker", "Straightforward pricing", "text", "site", "Pricing eyebrow", "", 180),
-    ("site_pricing_title", "Plans that grow with you", "text", "site", "Pricing headline", "", 190),
-    ("site_pricing_lead", "Every plan starts with a {trial_days}-day trial. Keep the modules you love and add more when the business needs them.", "textarea", "site", "Pricing paragraph", "Placeholder: {trial_days}.", 200),
+    ("site_pricing_kicker", "Edition pricing", "text", "site", "Pricing eyebrow", "", 180),
+    ("site_pricing_title", "Editions that grow with your team", "text", "site", "Pricing headline", "", 190),
+    ("site_pricing_lead", "Compare Velldot editions and choose the set of capabilities that fits your organization.", "textarea", "site", "Pricing paragraph", "", 200),
     ("site_pricing_note", "Prices exclude applicable taxes. Yearly plans include two months free.", "textarea", "site", "Pricing note", "", 210),
-    ("site_pricing_page_kicker", "Simple, modular pricing", "text", "site", "Pricing page eyebrow", "", 212),
-    ("site_pricing_page_title", "Pay for the modules you run.", "text", "site", "Pricing page headline", "", 214),
-    ("site_pricing_page_lead", "Every workspace starts with a {trial_days}-day free trial. Choose a bundle or build your own mix of modules — you can add or remove capacity as the business changes.", "textarea", "site", "Pricing page introduction", "Placeholder: {trial_days}.", 216),
+    ("site_pricing_page_kicker", "Velldot editions", "text", "site", "Pricing page eyebrow", "", 212),
+    ("site_pricing_page_title", "Choose the edition that fits your team.", "text", "site", "Pricing page headline", "", 214),
+    ("site_pricing_page_lead", "Compare edition pricing. Module capabilities are listed separately below.", "textarea", "site", "Pricing page introduction", "", 216),
     ("site_pricing_badge", "2 months free on yearly", "text", "site", "Yearly saving badge", "", 218),
-    ("site_pricing_calc_kicker", "Build your own", "text", "site", "Calculator eyebrow", "", 220),
-    ("site_pricing_calc_title", "Pick only the modules you need", "text", "site", "Calculator headline", "", 222),
-    ("site_pricing_calc_lead", "Select modules to see an indicative monthly total. Your {trial_days}-day trial includes every module you choose.", "textarea", "site", "Calculator paragraph", "Placeholder: {trial_days}.", 224),
-    ("site_pricing_calc_cta", "Start trial with these modules", "text", "site", "Calculator button", "", 226),
     ("site_cta_eyebrow", "30 days free", "text", "site", "Closing call-to-action eyebrow", "", 230),
     ("site_cta_title", "Give your team a better operating system.", "text", "site", "Closing call-to-action headline", "", 240),
     ("site_cta_lead", "Start with every module you need. No card, no commitment — just your workspace, ready in minutes.", "textarea", "site", "Closing call-to-action paragraph", "", 250),
@@ -345,7 +341,7 @@ PLATFORM_SETTING_SEED = [
     ("lead_ack_subject", "We received your request — {platform}", "text", "leads", "Acknowledgement subject", "Placeholders: {name} {company} {platform} {sales_email}.", 80),
     ("lead_ack_body", "Hi {name},\n\nThank you for contacting {platform}. We have received your request and a member of our sales team will get back to you within one business day.\n\nYou asked about: {modules}\n\nIf you need to add anything, reply to this email or write to {sales_email}.\n\nKind regards,\n{platform} Sales", "textarea", "leads", "Acknowledgement body", "Placeholders: {name} {company} {platform} {sales_email} {modules}.", 90),
     ("lead_notify_subject", "New website enquiry — {company}", "text", "leads", "Internal alert subject", "Placeholders: {name} {company} {platform} {email}.", 100),
-    ("lead_notify_body", "New enquiry from the public website.\n\nName: {name}\nCompany: {company}\nEmail: {email}\nPhone: {phone}\nCountry: {country}\nModules: {modules}\n\nMessage:\n{message}\n\nReview it in SORA Cloud: {link}", "textarea", "leads", "Internal alert body", "Placeholders: {name} {company} {email} {phone} {country} {modules} {message} {link}.", 110),
+    ("lead_notify_body", "New enquiry from the public website.\n\nName: {name}\nCompany: {company}\nEmail: {email}\nPhone: {phone}\nCountry: {country}\nModules: {modules}\n\nMessage:\n{message}\n\nReview it in Velldot Cloud: {link}", "textarea", "leads", "Internal alert body", "Placeholders: {name} {company} {email} {phone} {country} {modules} {message} {link}.", 110),
 ]
 
 # Copy for sign-in, recovery and account-security screens. Kept in the database
@@ -476,7 +472,7 @@ ACCOUNT_COPY_DEFAULTS = {key: value for key, value, *_rest in ACCOUNT_COPY}
 # a deployment. Placeholders are rendered by _public_site_context().
 SITE_COPY = [
     # Landing preview
-    ("mock_label", "SORA CLOUD", "text", "Preview window label", ""),
+    ("mock_label", "Velldot CLOUD", "text", "Preview window label", ""),
     ("mock_company", "Apex Networks", "text", "Preview company name", "Demo company shown in the dashboard preview."),
     ("mock_greeting", "Good morning, {company}", "text", "Preview greeting", "Placeholder: {company}."),
     ("mock_subtitle", "Your operating snapshot · Trial day {trial_days}", "text", "Preview subtitle", "Placeholder: {trial_days}."),
@@ -497,18 +493,6 @@ SITE_COPY = [
     ("pricing_custom_link", "Talk to sales", "text", "Custom-mix link", ""),
     ("pricing_toggle_monthly", "Monthly", "text", "Monthly toggle label", ""),
     ("pricing_toggle_yearly", "Yearly", "text", "Yearly toggle label", ""),
-    ("pricing_calc_modules_title", "Choose your modules", "text", "Calculator modules title", ""),
-    ("pricing_calc_modules_body", "Each module can be licensed on its own. Combine as many as you need.", "textarea", "Calculator modules text", ""),
-    ("pricing_calc_note", "Indicative module pricing. Bundles usually work out cheaper — compare with the plans above.", "textarea", "Calculator disclaimer", ""),
-    ("pricing_calc_estimate_title", "Your estimate", "text", "Calculator estimate title", ""),
-    ("pricing_calc_estimate_body", "Adjust the modules and billing cycle to compare.", "textarea", "Calculator estimate text", ""),
-    ("pricing_calc_total_label", "Estimated total", "text", "Calculator total label", ""),
-    ("pricing_calc_per_month", "per month", "text", "Calculator monthly suffix", ""),
-    ("pricing_calc_per_year", "per year", "text", "Calculator yearly suffix", ""),
-    ("pricing_calc_empty", "Select at least one module to see your estimate.", "text", "Calculator empty message", ""),
-    ("pricing_calc_empty_yearly", "Select at least one module to see your yearly estimate.", "text", "Calculator empty yearly message", ""),
-    ("pricing_calc_billed_monthly", "Billed monthly. Cancel or change modules at any time.", "text", "Calculator monthly note", ""),
-    ("pricing_calc_billed_yearly", "Yearly billing includes two months free.", "text", "Calculator yearly note", ""),
     ("pricing_cta_eyebrow", "Try before you decide", "text", "Pricing call-to-action eyebrow", ""),
     ("pricing_cta_title", "Every module, free for {trial_days} days.", "text", "Pricing call-to-action headline", "Placeholder: {trial_days}."),
     ("pricing_cta_lead", "No credit card, no setup fees. Keep your data when you upgrade to a paid plan.", "textarea", "Pricing call-to-action paragraph", ""),
@@ -517,7 +501,7 @@ SITE_COPY = [
     ("signup_eyebrow", "{trial_days}-day free trial", "text", "Signup eyebrow", "Placeholder: {trial_days}."),
     ("signup_title", "Your workspace, ready in minutes.", "text", "Signup headline", ""),
     ("signup_lead", "Tell us about your company and the modules you want to run. We will create an isolated, branded workspace with your own administrator account — no credit card required.", "textarea", "Signup introduction", ""),
-    ("signup_points", "Choose any combination of live SORA modules for your trial.\nEvery module appears in your navigation the moment it is licensed.\nUpgrade whenever you are ready. Your data and users stay intact.\nNeed help scoping the rollout? Our team is one email away.", "textarea", "Signup selling points", "One point per line."),
+    ("signup_points", "Choose any combination of live Velldot modules for your trial.\nEvery module appears in your navigation the moment it is licensed.\nUpgrade whenever you are ready. Your data and users stay intact.\nNeed help scoping the rollout? Our team is one email away.", "textarea", "Signup selling points", "One point per line."),
     ("signup_private", "Private workspace", "text", "Signup privacy chip", ""),
     ("signup_owner", "You own the admin account", "text", "Signup ownership chip", ""),
     ("signup_card_title", "Create your workspace", "text", "Signup form title", ""),

@@ -320,7 +320,7 @@ def dashboard(request):
         request,
         "purchasing/dashboard.html",
         {
-            "page_title": "Purchasing Dashboard - SORA ERP",
+            "page_title": "Purchasing Dashboard - Velldot ERP",
             "stats": stats,
             "recent_orders": recent_orders,
             "aging_buckets": buckets,
@@ -362,7 +362,7 @@ def purchase_orders(request):
         request,
         "purchasing/purchase_orders.html",
         {
-            "page_title": "Purchase Orders - SORA ERP",
+            "page_title": "Purchase Orders - Velldot ERP",
             "page_obj": page_obj,
             "orders": page_obj.object_list,
             "search_query": query,
@@ -440,7 +440,7 @@ def purchase_order_create(request):
         request,
         "purchasing/purchase_order_form.html",
         {
-            "page_title": "Create Purchase Order - SORA ERP",
+            "page_title": "Create Purchase Order - Velldot ERP",
             "form": form,
             "formset": formset,
             "is_edit": False,
@@ -526,7 +526,7 @@ def purchase_order_edit(request, pk):
         request,
         "purchasing/purchase_order_form.html",
         {
-            "page_title": "Edit Purchase Order - SORA ERP",
+            "page_title": "Edit Purchase Order - Velldot ERP",
             "form": form,
             "formset": formset,
             "order": po,
@@ -668,7 +668,7 @@ def goods_receipts(request):
         request,
         "purchasing/goods_receipts.html",
         {
-            "page_title": "Goods Receipts - SORA ERP",
+            "page_title": "Goods Receipts - Velldot ERP",
             "page_obj": page_obj,
             "receipts": page_obj.object_list,
             "search_query": query,
@@ -869,7 +869,7 @@ def goods_receipt_create(request):
         request,
         "purchasing/goods_receipt_form.html",
         {
-            "page_title": "Receive Goods - SORA ERP",
+            "page_title": "Receive Goods - Velldot ERP",
             "form": form,
             "pos": po_rows,
             "selected_po": po,
@@ -955,7 +955,7 @@ def supplier_bills(request):
         request,
         "purchasing/supplier_bills.html",
         {
-            "page_title": "Supplier Bills - SORA ERP",
+            "page_title": "Supplier Bills - Velldot ERP",
             "page_obj": page_obj,
             "bills": page_obj.object_list,
             "search_query": query,
@@ -1120,7 +1120,7 @@ def supplier_bill_create(request):
         request,
         "purchasing/supplier_bill_form.html",
         {
-            "page_title": "Create Supplier Bill - SORA ERP",
+            "page_title": "Create Supplier Bill - Velldot ERP",
             "form": form,
             "formset": formset,
             "po": po,
@@ -1224,7 +1224,7 @@ def supplier_payments(request):
         request,
         "purchasing/supplier_payments.html",
         {
-            "page_title": "Supplier Payments - SORA ERP",
+            "page_title": "Supplier Payments - Velldot ERP",
             "page_obj": page_obj,
             "payments": page_obj.object_list,
             "search_query": query,
@@ -1315,7 +1315,7 @@ def supplier_payment_create(request):
         request,
         "purchasing/supplier_payment_form.html",
         {
-            "page_title": "Record Supplier Payment - SORA ERP",
+            "page_title": "Record Supplier Payment - Velldot ERP",
             "form": form,
             "bill": bill,
             "balance": _money((bill.total_amount or ZERO) - (bill.paid_amount or ZERO))
@@ -1380,7 +1380,7 @@ def rfq_list(request):
         request,
         "purchasing/rfq.html",
         {
-            "page_title": "Requests for Quotation - SORA ERP",
+            "page_title": "Requests for Quotation - Velldot ERP",
             "page_obj": page_obj,
             "rfqs": page_obj.object_list,
             "search_query": query,
@@ -1463,7 +1463,7 @@ def rfq_create(request):
         request,
         "purchasing/rfq_form.html",
         {
-            "page_title": "Create RFQ - SORA ERP",
+            "page_title": "Create RFQ - Velldot ERP",
             "form": form,
             "formset": formset,
             "products_json": _products_json(),
@@ -1586,7 +1586,7 @@ def reports(request):
         request,
         "purchasing/reports.html",
         {
-            "page_title": "Purchasing Reports - SORA ERP",
+            "page_title": "Purchasing Reports - Velldot ERP",
             "total_outstanding": total_outstanding,
             "year_total": year_total,
             "year": current_year,
@@ -1616,7 +1616,7 @@ def report_ap_aging(request):
         request,
         "purchasing/report_ap_aging.html",
         {
-            "page_title": "AP Aging - SORA ERP",
+            "page_title": "AP Aging - Velldot ERP",
             "rows": rows,
             "total_outstanding": total,
             "buckets": buckets,
@@ -1649,7 +1649,7 @@ def report_purchase_summary(request):
         request,
         "purchasing/report_purchase_summary.html",
         {
-            "page_title": "Purchase Summary - SORA ERP",
+            "page_title": "Purchase Summary - Velldot ERP",
             "rows": rows,
             "total": total,
             "year": year,

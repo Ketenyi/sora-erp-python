@@ -164,6 +164,10 @@ with transaction.atomic():
         not public_home.headers.get("X-Robots-Tag"),
         public_home.headers.get("X-Robots-Tag"),
     )
+    expect(
+        "public_velldot_copyright_footer",
+        b"Velldot ERP and all modules, software, and documentation" in public_home.content,
+    )
 
     # ------------------------------------------------------------------
     # Brute-force lockout
@@ -194,7 +198,12 @@ with transaction.atomic():
         location(login) == "/billing/?no_workspace=1",
         location(login),
     )
-    check("dashboard_after_login", client.get("/security/"), contains="Security centre")
+    security_page = client.get("/security/")
+    check("dashboard_after_login", security_page, contains="Security centre")
+    expect(
+        "module_workspace_copyright_footer",
+        b"Velldot ERP and all modules, software, and documentation" in security_page.content,
+    )
     before_audits = RequestAudit.objects.filter(actor=user).count()
     client.get("/security/")
     expect(

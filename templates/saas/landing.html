@@ -1,7 +1,7 @@
 {% extends "saas/public_base.html" %}
 {% load humanize %}
 
-{% block title %}{{ platform.platform_name|default:"SORA ERP" }} — {{ platform.platform_tagline|default:"Run the whole business from one place" }}{% endblock %}
+{% block title %}{{ platform.platform_name|default:"Velldot ERP" }} — {{ platform.platform_tagline|default:"Run the whole business from one place" }}{% endblock %}
 
 {% block content %}
 <section class="pub-hero">
@@ -76,12 +76,19 @@
                 <h3>{{ module.brand_name|default:module.name }}</h3>
                 <p>{{ module.description }}</p>
                 <div class="pub-module-foot">
-                    <span>{{ copy.module_price_prefix }} <strong>{{ platform.default_currency|default:"KES" }} {{ module.monthly_price|floatformat:0|intcomma }}</strong> {{ copy.module_price_suffix }}</span>
+                    <span>Module capabilities</span>
                     <i class="fas fa-arrow-right" style="color:#cbd5e1;"></i>
                 </div>
             </div>
             {% endfor %}
         </div>
+        <aside class="pub-workspace-boundary">
+            <span class="pub-workspace-boundary-icon"><i class="fas fa-building-shield" aria-hidden="true"></i></span>
+            <div>
+                <strong>Your workspace is configured for your organization.</strong>
+                <p>Licenses and enabled modules are managed for each tenant in Velldot Cloud Admin. Your team works with the modules available in its own workspace.</p>
+            </div>
+        </aside>
     </div>
 </section>
 
@@ -118,11 +125,11 @@
                 <h3>{{ card.plan.name }}</h3>
                 <p class="tagline">{{ card.plan.tagline }}</p>
                 <div class="pub-plan-price">
-                    <strong>{{ platform.default_currency|default:"KES" }} {{ card.plan.monthly_price|floatformat:0|intcomma }}</strong>
-                    <span>{{ copy.price_month_suffix }}</span>
+                    <strong>{{ platform.default_currency|default:"KES" }} {{ card.monthly_user_rate|floatformat:0|intcomma }}</strong>
+                    <span>/ user / month</span>
                 </div>
                 <div class="pub-plan-yearly">
-                    {% if card.plan.yearly_price %}{{ platform.default_currency|default:"KES" }} {{ card.plan.yearly_price|floatformat:0|intcomma }} {{ copy.price_yearly_suffix }}{% endif %}
+                    {{ platform.default_currency|default:"KES" }} {{ card.yearly_user_rate|floatformat:0|intcomma }} / user / year (2 months free)
                 </div>
                 <div class="pub-plan-modules">
                     {% for name in card.module_names %}<span>{{ name }}</span>{% endfor %}
@@ -142,7 +149,7 @@
             </div>
             {% endfor %}
         </div>
-        <p class="pub-note">{{ platform.site_pricing_note|default:"Prices exclude applicable taxes." }} {{ copy.pricing_custom_note }} <a href="/contact" style="color:#a16207;font-weight:700;">{{ copy.pricing_custom_link }}</a>.</p>
+        <p class="pub-note">{{ platform.site_pricing_note|default:"Prices exclude applicable taxes." }} {{ copy.pricing_custom_note }} <a href="/contact" style="color:#0759D1;font-weight:700;">{{ copy.pricing_custom_link }}</a>.</p>
     </div>
 </section>
 

@@ -105,8 +105,8 @@ Only needed if the project is moved to another machine.
 3. Create the application role and database:
 
    ```bat
-   "%PGBIN%\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "CREATE ROLE sora LOGIN PASSWORD '<password>';"
-   "%PGBIN%\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "CREATE DATABASE sora_erp OWNER sora ENCODING 'UTF8';"
+   "%PGBIN%\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "CREATE ROLE Velldot LOGIN PASSWORD '<password>';"
+   "%PGBIN%\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "CREATE DATABASE sora_erp OWNER Velldot ENCODING 'UTF8';"
    ```
 
 4. Write `.env` with the matching `DATABASE_URL`.
@@ -156,7 +156,7 @@ Start the cluster with the `pg_ctl start` command above and check
 The password in `.env` no longer matches the role. Reset it:
 
 ```bat
-"%PGBIN%\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "ALTER ROLE sora PASSWORD '<new>';"
+"%PGBIN%\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "ALTER ROLE Velldot PASSWORD '<new>';"
 ```
 
 Then update `DATABASE_URL` in `.env`.
@@ -185,7 +185,7 @@ Stop the server, then:
 
 ```bat
 "%PGBIN%\dropdb.exe" -h 127.0.0.1 -p 5433 -U postgres sora_erp
-"%PGBIN%\createdb.exe" -h 127.0.0.1 -p 5433 -U postgres -O sora sora_erp
+"%PGBIN%\createdb.exe" -h 127.0.0.1 -p 5433 -U postgres -O Velldot sora_erp
 ..\.venv\Scripts\python.exe manage.py migrate
 ..\.venv\Scripts\python.exe manage.py seed_data --demo
 ..\.venv\Scripts\python.exe manage.py seed_settings
@@ -194,8 +194,8 @@ Stop the server, then:
 ## Backups
 
 ```bat
-"%PGBIN%\pg_dump.exe" -h 127.0.0.1 -p 5433 -U sora -Fc -d sora_erp -f sora_erp_backup.dump
-"%PGBIN%\pg_restore.exe" -h 127.0.0.1 -p 5433 -U sora -d sora_erp --clean --if-exists sora_erp_backup.dump
+"%PGBIN%\pg_dump.exe" -h 127.0.0.1 -p 5433 -U Velldot -Fc -d sora_erp -f sora_erp_backup.dump
+"%PGBIN%\pg_restore.exe" -h 127.0.0.1 -p 5433 -U Velldot -d sora_erp --clean --if-exists sora_erp_backup.dump
 ```
 
 Schedule daily dumps and keep copies off-machine. Also back up `uploads/` and `.env`

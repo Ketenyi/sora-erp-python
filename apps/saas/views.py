@@ -1,4 +1,4 @@
-"""Public portal, tenant billing and SORA Cloud Control views."""
+"""Public portal, tenant billing and Velldot Cloud Control views."""
 
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ from apps.saas.domains import (
     claim_domain,
     disable_domain,
     dns_target,
+    platform_origin,
     remove_domain,
     set_primary_domain,
     verify_domain,
@@ -88,6 +89,11 @@ from apps.saas.models import (
     TenantModule,
     TenantPayment,
 )
+from apps.saas.pricing import (
+    active_workspace_users,
+    plan_monthly_user_rate,
+    tenant_charge,
+)
 from apps.saas.services import (
     all_modules,
     available_modules,
@@ -134,7 +140,7 @@ def cloud_required(view):
         if not request.user.is_authenticated:
             return redirect(f"/login?next={quote(request.get_full_path())}")
         if not getattr(request.user, "is_platform_admin", False):
-            raise PermissionDenied("SORA Cloud Control is restricted to platform administrators.")
+            raise PermissionDenied("Velldot Cloud Control is restricted to platform administrators.")
         return view(request, *args, **kwargs)
 
     return wrapper
@@ -161,6 +167,7 @@ def _plan_cards(copy=None):
     cta_template = (copy or {}).get("plan_cta") or "Start with {plan}"
     cards = []
     for plan in public_plans():
+        monthly_user_rate = plan_monthly_user_rate(plan)
         names = [
             modules[code].brand_name if code in modules else code
             for code in (plan.included_modules or [])
@@ -172,6 +179,8 @@ def _plan_cards(copy=None):
         cards.append(
             {
                 "plan": plan,
+                "monthly_user_rate": monthly_user_rate,
+                "yearly_user_rate": monthly_user_rate * 10,
                 "module_names": names,
                 "features": features,
                 "cta": render_placeholders(cta_template, {"plan": plan.name}),
@@ -200,7 +209,7 @@ def _public_site_context(data):
     trial_days = data.get("trial_days") or 30
     placeholders = {
         "trial_days": trial_days,
-        "platform": data.get("platform_name") or "SORA ERP",
+        "platform": data.get("platform_name") or "Velldot ERP",
         "company": data.get("site_mock_company") or "Apex Networks",
     }
     copy = {
@@ -516,6 +525,7 @@ def billing(request):
     tenant.refresh_from_db()
     payments = tenant.payments.select_related("plan").order_by("-created_at")[:25]
     modules = enabled_module_map(tenant)
+    active_users = active_workspace_users(tenant)
     plans = public_plans()
     domains = list(tenant.domains.all()) if is_admin else []
     try:
@@ -534,6 +544,17 @@ def billing(request):
             "payments": payments,
             "payments_pending": tenant.payments.filter(status="pending").count(),
             "licence_rows": list(modules.values()),
+            "active_user_count": active_users,
+            "current_monthly_total": (
+                tenant_charge(tenant, cycle="monthly")
+                if tenant.plan_id
+                else Decimal("0.00")
+            ),
+            "current_yearly_total": (
+                tenant_charge(tenant, cycle="yearly")
+                if tenant.plan_id
+                else Decimal("0.00")
+            ),
             "trial": trial_banner(tenant),
             "plans": plans,
             "platform": settings_data,
@@ -541,6 +562,10 @@ def billing(request):
             "domains": domains,
             "domain_form": DomainClaimForm(),
             "domain_limit": domain_limit,
+            "custom_domains_enabled": (
+                tenant.has_active_paid_subscription
+            ),
+            "platform_url": platform_origin(),
             "dns_target": dns_target(request),
             "page_title": "Billing & Plan",
             "locked": tenant.is_locked,
@@ -558,9 +583,13 @@ def _domain_tenant(request) -> Tenant:
     return tenant
 
 
-def _domain_write_allowed(request, tenant) -> bool:
-    if tenant.is_locked:
-        messages.error(request, "Custom domains are read-only until the subscription is renewed.")
+def _domain_write_allowed(request, tenant, *, require_paid=True) -> bool:
+    if require_paid and not tenant.has_active_paid_subscription:
+        messages.error(
+            request,
+            "Custom domains are available only with an active paid Velldot subscription. "
+            "Use your Velldot workspace address until a paid plan is active.",
+        )
         return False
     return True
 
@@ -638,8 +667,6 @@ def billing_domain_primary(request, domain_id: int):
 @require_POST
 def billing_domain_remove(request, domain_id: int):
     tenant = _domain_tenant(request)
-    if not _domain_write_allowed(request, tenant):
-        return redirect("/billing/#domains")
     domain = get_object_or_404(TenantDomain, pk=domain_id, tenant=tenant)
     host = domain.hostname
     remove_domain(domain, actor=request.user, ip_address=_client_ip(request))
@@ -934,7 +961,7 @@ def licence_manifest_view(request):
 
 
 # ---------------------------------------------------------------------------
-# SORA Cloud Control
+# Velldot Cloud Control
 # ---------------------------------------------------------------------------
 @cloud_required
 def cloud_dashboard(request):
@@ -1093,7 +1120,7 @@ def cloud_lead_create(request):
                 lead=lead,
                 actor=request.user,
                 kind="note",
-                note="Lead added from SORA Cloud.",
+                note="Lead added from Velldot Cloud.",
             )
             messages.success(request, f"Lead for {lead.company or lead.name} created.")
             return redirect(f"/cloud/leads/{lead.id}/")
@@ -1309,7 +1336,7 @@ def cloud_tenant_create(request):
                     tenant=tenant,
                     actor=request.user,
                     action="workspace.created_by_cloud",
-                    details="Workspace provisioned from SORA Cloud Control.",
+                    details="Workspace provisioned from Velldot Cloud Control.",
                     ip_address=_client_ip(request),
                 )
                 email_sent = send_welcome_email(
@@ -1353,7 +1380,8 @@ def cloud_tenant_detail(request, tenant_id):
     ).order_by("-started_at")[:8]
     now = timezone.now()
     mrr = (
-        plan_monthly_value(tenant.plan, tenant.billing_cycle)
+        tenant_charge(tenant, cycle=tenant.billing_cycle)
+        / (Decimal("12") if tenant.billing_cycle == "yearly" else Decimal("1"))
         if tenant.effective_status == "active"
         else Decimal("0.00")
     )
@@ -1393,7 +1421,7 @@ def cloud_tenant_domain_revoke(request, tenant_id, domain_id):
         disable_domain(
             domain,
             actor=request.user,
-            reason=reason or "Revoked from SORA Cloud Control.",
+            reason=reason or "Revoked from Velldot Cloud Control.",
             ip_address=_client_ip(request),
         )
     except DomainError as exc:
@@ -1414,7 +1442,7 @@ def cloud_tenant_edit(request, tenant_id):
             tenant=tenant,
             actor=request.user,
             action="workspace.updated",
-            details="Tenant profile updated from SORA Cloud Control.",
+            details="Tenant profile updated from Velldot Cloud Control.",
             ip_address=_client_ip(request),
         )
         messages.success(request, "Tenant details updated.")
@@ -1598,13 +1626,13 @@ def cloud_impersonate(request, tenant_id):
         tenant=tenant,
         actor=platform_admin,
         action="support.impersonation_started",
-        details=f"SORA support signed in as {membership.user.get_full_name()}. {reason}".strip(),
+        details=f"Velldot support signed in as {membership.user.get_full_name()}. {reason}".strip(),
         ip_address=_client_ip(request),
     )
     messages.info(
         request,
         f"Support mode: you are viewing {tenant.company_name} as {membership.user.get_full_name()}. "
-        "Use the return banner to go back to SORA Cloud.",
+        "Use the return banner to go back to Velldot Cloud.",
     )
     return redirect(tenant_landing_url(tenant))
 
@@ -1628,7 +1656,7 @@ def cloud_return(request):
     auth_login(request, platform_admin, backend="django.contrib.auth.backends.ModelBackend")
     for key in ("sora_impersonator_id", "sora_impersonation_log_id", "sora_tenant_id"):
         request.session.pop(key, None)
-    messages.success(request, "You are back in SORA Cloud Control.")
+    messages.success(request, "You are back in Velldot Cloud Control.")
     if tenant_id:
         return redirect(f"/cloud/tenants/{tenant_id}/")
     return redirect("/cloud/")
@@ -1749,13 +1777,16 @@ def cloud_announcement_toggle(request, pk):
 
 @cloud_required
 def cloud_plans(request):
-    plans = SaasPlan.objects.all().order_by("sort_order", "monthly_price")
+    plans = SaasPlan.objects.all().order_by("sort_order", "name")
     module_lookup = module_map()
     rows = []
     for plan in plans:
+        monthly_user_rate = plan_monthly_user_rate(plan)
         rows.append(
             {
                 "plan": plan,
+                "monthly_user_rate": monthly_user_rate,
+                "yearly_user_rate": monthly_user_rate * 10,
                 "modules": [
                     module_lookup[code].brand_name
                     for code in (plan.included_modules or [])

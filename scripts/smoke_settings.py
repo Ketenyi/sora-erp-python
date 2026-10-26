@@ -111,7 +111,7 @@ def main():
     response = client.post(
         "/settings/company",
         {
-            "company_name": "SORA ERP",
+            "company_name": "Velldot ERP",
             "company_email": "info@sora.com",
             "company_phone": "+254 700 000 000",
             "company_website": "",
@@ -131,7 +131,7 @@ def main():
     check(
         "company name persisted",
         CompanySetting.objects.filter(
-            tenant=tenant, setting_key="company_name", setting_value="SORA ERP"
+            tenant=tenant, setting_key="company_name", setting_value="Velldot ERP"
         ).exists(),
     )
 
@@ -143,7 +143,7 @@ def main():
         "mail_username": "smoke@example.com",
         "mail_encryption": "tls",
         "mail_from_address": "noreply@example.com",
-        "mail_from_name": "SORA ERP",
+        "mail_from_name": "Velldot ERP",
     }
     client.post("/settings/email", {**base_email, "mail_password": "smoke-secret", "action": "save"})
     stored = CompanySetting.objects.get(tenant=tenant, setting_key="mail_password").setting_value
@@ -165,7 +165,7 @@ def main():
         {
             "name": "Smoke HR",
             "module": "hr",
-            "from_name": "SORA HR",
+            "from_name": "Velldot HR",
             "from_email": "hr-no-reply@smoke.test",
             "reply_to": "hr@smoke.test",
             "smtp_host": "smtp.example.com",
@@ -200,7 +200,7 @@ def main():
             {
                 "name": "Smoke HR Updated",
                 "module": "hr",
-                "from_name": "SORA People",
+                "from_name": "Velldot People",
                 "from_email": "hr-no-reply@smoke.test",
                 "reply_to": "hr@smoke.test",
                 "smtp_host": "smtp.example.com",
@@ -222,7 +222,7 @@ def main():
         check("sender update redirects", response.status_code == 302, str(response.status_code))
         identity.refresh_from_db()
         check("sender update kept password", identity.smtp_password_plain == "identity-secret")
-        check("sender update saved name", identity.from_name == "SORA People")
+        check("sender update saved name", identity.from_name == "Velldot People")
         sales = TestClient(headers={"host": "localhost"})
         login(sales, "sales@sora.com", "sales123")
         response = sales.get("/settings/email-identities")
