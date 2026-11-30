@@ -40,8 +40,8 @@ if errorlevel 1 (
 
 cd /d "%PROJECT%"
 echo.
-echo SORA ERP is starting at http://127.0.0.1:8000
-echo Sign in with admin@sora.com / admin123
+echo Velldot ERP is starting at http://127.0.0.1:8000
+echo First-time setup: see README.md and run bootstrap_admin explicitly.
 echo Press Ctrl+C to stop the server.
 echo.
 start "" powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 2; Start-Process 'http://127.0.0.1:8000/login'"

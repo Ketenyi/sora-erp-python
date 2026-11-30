@@ -565,6 +565,40 @@ def _normalise_items(items) -> dict[int, Decimal]:
     return quantities
 
 
+def _sale_matches_request(
+    sale: PosSale,
+    *,
+    session_id: int,
+    client_id: int | None,
+    discount: Decimal,
+    quantities: dict[int, Decimal],
+    payment_rows: list[dict],
+) -> bool:
+    stored_quantities: dict[int, Decimal] = {}
+    for item in sale.items.all():
+        stored_quantities[item.product_id] = (
+            stored_quantities.get(item.product_id, ZERO) + item.quantity
+        )
+    stored_payments = sorted(
+        (
+            payment.method,
+            money(payment.amount),
+            (payment.reference or "").strip(),
+        )
+        for payment in sale.payments.all()
+    )
+    requested_payments = sorted(
+        (row["method"], row["amount"], row["reference"]) for row in payment_rows
+    )
+    return (
+        sale.session_id == session_id
+        and sale.client_id == client_id
+        and money(sale.discount_amount) == discount
+        and stored_quantities == quantities
+        and stored_payments == requested_payments
+    )
+
+
 def _allocate_discount(lines, discount: Decimal) -> list[Decimal]:
     base = sum((line["line_total"] for line in lines), ZERO)
     if discount <= ZERO or base <= ZERO:
@@ -609,21 +643,9 @@ def create_sale(
     ip_address="",
     user_agent="",
 ) -> PosSale:
-    if session.status != "open":
-        raise PosError("This till session is closed. Open a new session to sell.")
     reference = (client_reference or "").strip()[:64]
-    if reference:
-        existing = PosSale.objects.filter(client_reference=reference).first()
-        if existing is not None:
-            return existing
-    operator = resolve_sale_operator(
-        session,
-        cashier_id=cashier_id,
-        operator_user_id=operator_user_id,
-        pin=pin,
-        ip_address=ip_address,
-        user_agent=user_agent,
-    )
+    if not reference:
+        raise PosError("A client reference is required for checkout.")
     quantities = _normalise_items(items)
     payment_rows = _normalise_payments(payments)
     discount = money(_decimal(discount, "Discount"))
@@ -631,12 +653,40 @@ def create_sale(
         raise PosError("Discount cannot be negative.")
     sold_at = sold_at or timezone.now()
     policy = pos_policy()
+    client_id = client.pk if client is not None else None
 
     for attempt in range(2):
         try:
             with transaction.atomic():
+                locked_session = PosSession.objects.select_for_update().get(pk=session.pk)
+                existing = PosSale.objects.filter(client_reference=reference).first()
+                if existing is not None:
+                    if _sale_matches_request(
+                        existing,
+                        session_id=locked_session.id,
+                        client_id=client_id,
+                        discount=discount,
+                        quantities=quantities,
+                        payment_rows=payment_rows,
+                    ):
+                        return existing
+                    raise PosError(
+                        "This client reference was already used for a different checkout."
+                    )
+                if locked_session.status != "open":
+                    raise PosError(
+                        "This till session is closed. Open a new session to sell."
+                    )
+                operator = resolve_sale_operator(
+                    locked_session,
+                    cashier_id=cashier_id,
+                    operator_user_id=operator_user_id,
+                    pin=pin,
+                    ip_address=ip_address,
+                    user_agent=user_agent,
+                )
                 return _persist_sale(
-                    session=session,
+                    session=locked_session,
                     operator=operator,
                     actor_id=cashier_id,
                     quantities=quantities,
@@ -656,7 +706,18 @@ def create_sale(
             if reference and attempt == 0:
                 existing = PosSale.objects.filter(client_reference=reference).first()
                 if existing is not None:
-                    return existing
+                    if _sale_matches_request(
+                        existing,
+                        session_id=session.pk,
+                        client_id=client_id,
+                        discount=discount,
+                        quantities=quantities,
+                        payment_rows=payment_rows,
+                    ):
+                        return existing
+                    raise PosError(
+                        "This client reference was already used for a different checkout."
+                    )
             raise
     raise PosError("The sale could not be completed.")
 
@@ -681,7 +742,9 @@ def _persist_sale(
 ) -> PosSale:
     products = {
         product.id: product
-        for product in Product.objects.select_for_update().filter(id__in=quantities.keys())
+        for product in Product.objects.select_for_update()
+        .filter(id__in=quantities.keys())
+        .order_by("pk")
     }
     if set(quantities) - set(products):
         raise PosError("One of the products in the cart is no longer available.")
@@ -835,13 +898,8 @@ def _persist_sale(
     from apps.core.etims import enqueue_sale
     from apps.pos import accounting
 
-    _queue(enqueue_sale, sale, cashier_id)
     journal = accounting.post_sale(sale, user_id=cashier_id)
-    if journal is None:
-        logger.warning(
-            "POS sale %s was completed without a journal entry. Check the POS account mapping.",
-            sale.sale_number,
-        )
+    _queue(enqueue_sale, sale, cashier_id)
     _audit(
         "pos.sale",
         user_id=cashier_id,
@@ -854,7 +912,7 @@ def _persist_sale(
             "actor_user_id": actor_id,
             "total": str(total),
             "change": str(change),
-            "journal_entry": journal.entry_number if journal else None,
+            "journal_entry": journal.entry_number,
             "payment_methods": [row["method"] for row in payment_rows],
             "items": len(lines),
         },
@@ -939,23 +997,46 @@ def void_sale(
     ip_address="",
     user_agent="",
 ) -> PosSale:
-    if sale.status == "voided":
-        raise PosError("This sale has already been voided.")
-    if sale.session.status == "closed":
-        raise PosError("Sales from a closed shift cannot be voided. Reopen is not supported.")
-    if sale.refunds.exists():
-        raise PosError("This sale has refunds. Refund the remaining items instead of voiding.")
-    if sale.invoice_id:
-        raise PosError("This sale was invoiced on account. Cancel or credit the invoice instead.")
-    filed = submitted_etims_for_sale(sale)
-    if filed is not None and filed.status == "submitted":
-        raise PosError(
-            "This receipt has been accepted by KRA. Process a refund so a credit note is issued."
-        )
     now = timezone.now()
     with transaction.atomic():
-        for item in sale.items.select_related("product"):
-            product = item.product
+        locked_session = PosSession.objects.select_for_update().get(pk=sale.session_id)
+        locked_sale = PosSale.objects.select_for_update().get(pk=sale.pk)
+        if locked_sale.status == "voided":
+            raise PosError("This sale has already been voided.")
+        if locked_session.status != "open":
+            raise PosError(
+                "Sales from a closed shift cannot be voided. Reopen is not supported."
+            )
+        if locked_sale.refunds.exists():
+            raise PosError(
+                "This sale has refunds. Refund the remaining items instead of voiding."
+            )
+        if locked_sale.invoice_id:
+            raise PosError(
+                "This sale was invoiced on account. Cancel or credit the invoice instead."
+            )
+        filed = submitted_etims_for_sale(locked_sale)
+        if filed is not None and filed.status == "submitted":
+            raise PosError(
+                "This receipt has been accepted by KRA. Process a refund so a credit note is issued."
+            )
+
+        items = list(locked_sale.items.select_related("product").order_by("pk"))
+        product_ids = sorted(
+            {
+                item.product_id
+                for item in items
+                if item.product_id is not None and item.product.type != "service"
+            }
+        )
+        products = {
+            product.id: product
+            for product in Product.objects.select_for_update()
+            .filter(id__in=product_ids)
+            .order_by("pk")
+        }
+        for item in items:
+            product = products.get(item.product_id)
             if product is None or product.type == "service":
                 continue
             before = product.current_stock or ZERO
@@ -963,7 +1044,9 @@ def void_sale(
             product.current_stock = after
             product.stock = int(after)
             product.updated_by = user_id
-            product.save(update_fields=["current_stock", "stock", "updated_by", "updated_at"])
+            product.save(
+                update_fields=["current_stock", "stock", "updated_by", "updated_at"]
+            )
             StockMovement.objects.create(
                 product_id=product.id,
                 movement_type="return_in",
@@ -971,38 +1054,44 @@ def void_sale(
                 quantity_before=before,
                 quantity_after=after,
                 reference_type="pos_void",
-                reference_id=sale.id,
-                reference_number=sale.sale_number,
+                reference_id=locked_sale.id,
+                reference_number=locked_sale.sale_number,
                 unit_price=item.unit_price,
                 total_value=money(item.quantity * item.unit_price),
-                notes=f"Voided POS sale {sale.sale_number}",
+                notes=f"Voided POS sale {locked_sale.sale_number}",
                 created_by=user_id,
                 created_at=now,
             )
-        sale.status = "voided"
+        locked_sale.status = "voided"
         note = (reason or "").strip()
         if note:
-            sale.notes = f"{sale.notes}\nVoid: {note}".strip() if sale.notes else f"Void: {note}"
-        sale.save(update_fields=["status", "notes"])
+            locked_sale.notes = (
+                f"{locked_sale.notes}\nVoid: {note}".strip()
+                if locked_sale.notes
+                else f"Void: {note}"
+            )
+        locked_sale.save(update_fields=["status", "notes"])
         from apps.core.etims import cancel_pending_for_sale
         from apps.pos import accounting
 
-        cancel_pending_for_sale(sale, reason=f"Sale voided: {note or 'no reason given'}")
-        accounting.reverse_sale(sale, user_id=user_id)
+        cancel_pending_for_sale(
+            locked_sale, reason=f"Sale voided: {note or 'no reason given'}"
+        )
+        accounting.reverse_sale(locked_sale, user_id=user_id)
         _audit(
             "pos.void",
             user_id=user_id,
             table_name="pos_sales",
-            record_id=sale.id,
+            record_id=locked_sale.id,
             new_data={
-                "sale_number": sale.sale_number,
+                "sale_number": locked_sale.sale_number,
                 "reason": note,
-                "total": str(sale.total_amount),
+                "total": str(locked_sale.total_amount),
             },
             ip_address=ip_address,
             user_agent=user_agent,
         )
-    return sale
+    return locked_sale
 
 
 def refunded_quantities(sale) -> dict[int, Decimal]:
@@ -1041,194 +1130,261 @@ def create_refund(
     user_id: int,
     refunded_at=None,
     operator=None,
+    idempotency_key: str,
     ip_address="",
     user_agent="",
 ) -> PosRefund:
-    if sale.status != "completed":
-        raise PosError("Only completed sales can be refunded.")
-    if sale.invoice_id:
-        raise PosError(
-            "This sale was invoiced on account. Issue a credit note from the invoice instead."
-        )
-    if session.status != "open":
-        raise PosError("Open a till session before processing a refund.")
-    policy = pos_policy()
-    if policy["refund_window_days"]:
-        cutoff = timezone.now() - timedelta(days=policy["refund_window_days"])
-        if sale.created_at < cutoff:
-            raise PosError(
-                f"Refunds are only allowed within {policy['refund_window_days']} days of the sale."
-            )
-    tender = method_map(enabled_only=True).get((method or "").strip())
-    if tender is None:
-        raise PosError("Choose an enabled refund method.")
-    if tender.is_credit:
-        raise PosError("Refunds cannot be paid back to a customer account from the till.")
-    reference = (reference or "").strip()[:120]
-    if tender.requires_reference and not reference:
-        raise PosError(f"Add the {tender.label} refund reference.")
-    reason = (reason or "").strip()[:250]
-    if not reason:
-        raise PosError("Record a reason for the refund.")
+    key = (idempotency_key or "").strip()
+    if not key:
+        raise PosError("A refund idempotency key is required.")
+    if len(key) > 64:
+        raise PosError("The refund idempotency key is too long.")
 
-    requested = []
+    requested: dict[int, dict] = {}
     for raw in items or []:
         try:
             sale_item_id = int(raw.get("sale_item_id"))
         except (TypeError, ValueError):
             raise PosError("One of the refund lines is invalid.")
         quantity = _decimal(raw.get("quantity"), "Refund quantity")
-        if quantity <= ZERO:
+        if quantity < ZERO:
+            raise PosError("Refund quantities cannot be negative.")
+        if quantity == ZERO:
             continue
-        requested.append(
-            {
+        restock = _truthy(raw.get("restock", True))
+        if sale_item_id in requested:
+            if requested[sale_item_id]["restock"] != restock:
+                raise PosError(
+                    "Duplicate refund lines for one item must use the same restock choice."
+                )
+            requested[sale_item_id]["quantity"] += quantity
+        else:
+            requested[sale_item_id] = {
                 "sale_item_id": sale_item_id,
                 "quantity": quantity,
-                "restock": bool(raw.get("restock", True)),
+                "restock": restock,
             }
-        )
     if not requested:
         raise PosError("Enter the quantity to refund on at least one line.")
 
     refunded_at = refunded_at or timezone.now()
     cashier_id = operator.user_id if operator else user_id
-    with transaction.atomic():
-        locked = PosSale.objects.select_for_update().get(pk=sale.pk)
-        if locked.invoice_id:
-            raise PosError(
-                "This sale was invoiced on account. Issue a credit note from the invoice instead."
-            )
-        sale_items = {
-            item.id: item for item in locked.items.select_related("product")
-        }
-        refunded = refunded_quantities(locked)
-        subtotal = ZERO
-        tax_amount = ZERO
-        discount_amount = ZERO
-        lines = []
-        for row in requested:
-            item = sale_items.get(row["sale_item_id"])
-            if item is None:
-                raise PosError("One of the refund lines is not part of this sale.")
-            remaining = max(item.quantity - refunded.get(item.id, ZERO), ZERO)
-            if row["quantity"] > remaining:
-                raise PosError(
-                    f"Only {remaining:.2f} of {item.description} remain refundable."
-                )
-            share = item.quantity and (row["quantity"] / item.quantity) or ZERO
-            line_subtotal = money(item.line_total * share)
-            line_discount = ZERO
-            if locked.subtotal and locked.discount_amount:
-                line_discount = money(locked.discount_amount * line_subtotal / locked.subtotal)
-            line_supply = money(line_subtotal - line_discount)
-            line_tax = money(line_supply * (item.tax_rate or ZERO) / HUNDRED)
-            subtotal += line_subtotal
-            discount_amount += line_discount
-            tax_amount += line_tax
-            lines.append(
-                {
-                    "item": item,
-                    "quantity": row["quantity"],
-                    "restock": row["restock"],
-                    "unit_price": item.unit_price,
-                    "tax_rate": item.tax_rate or ZERO,
-                    "line_total": line_subtotal,
-                    "line_tax": line_tax,
-                    "discount_share": line_discount,
+    for attempt in range(2):
+        try:
+            with transaction.atomic():
+                locked_session = PosSession.objects.select_for_update().get(pk=session.pk)
+                locked_sale = PosSale.objects.select_for_update().get(pk=sale.pk)
+                existing = PosRefund.objects.filter(idempotency_key=key).first()
+                if existing is not None:
+                    if existing.sale_id == locked_sale.id and existing.session_id == locked_session.id:
+                        return existing
+                    raise PosError(
+                        "This refund key was already used for a different sale or session."
+                    )
+                if locked_sale.status != "completed":
+                    raise PosError("Only completed sales can be refunded.")
+                if locked_session.status != "open":
+                    raise PosError("Open a till session before processing a refund.")
+                if locked_sale.invoice_id:
+                    raise PosError(
+                        "This sale was invoiced on account. Issue a credit note from the invoice instead."
+                    )
+                policy = pos_policy()
+                if policy["refund_window_days"]:
+                    cutoff = timezone.now() - timedelta(days=policy["refund_window_days"])
+                    if locked_sale.created_at < cutoff:
+                        raise PosError(
+                            f"Refunds are only allowed within {policy['refund_window_days']} days of the sale."
+                        )
+                tender = method_map(enabled_only=True).get((method or "").strip())
+                if tender is None:
+                    raise PosError("Choose an enabled refund method.")
+                if tender.is_credit:
+                    raise PosError(
+                        "Refunds cannot be paid back to a customer account from the till."
+                    )
+                reference = (reference or "").strip()[:120]
+                if tender.requires_reference and not reference:
+                    raise PosError(f"Add the {tender.label} refund reference.")
+                reason = (reason or "").strip()[:250]
+                if not reason:
+                    raise PosError("Record a reason for the refund.")
+
+                sale_items = {
+                    item.id: item
+                    for item in locked_sale.items.select_related("product").order_by("pk")
                 }
-            )
-        subtotal = money(subtotal)
-        discount_amount = money(discount_amount)
-        tax_amount = money(tax_amount)
-        total = money(subtotal - discount_amount + tax_amount)
-        refundable = max(money(locked.total_amount - locked.refunded_amount), ZERO)
-        if total > refundable + CENT:
-            total = refundable
-        if total <= ZERO:
-            raise PosError("There is nothing left to refund on this sale.")
+                refunded = refunded_quantities(locked_sale)
+                remaining_quantities = {}
+                for item in sale_items.values():
+                    remaining = item.quantity - refunded.get(item.id, ZERO)
+                    if remaining < ZERO:
+                        raise PosError("Existing refunds exceed the sold quantity.")
+                    remaining_quantities[item.id] = remaining
 
-        refund = PosRefund.objects.create(
-            refund_number=next_sequence("RFD", "pos_refunds", "refund_number"),
-            sale=locked,
-            session=session,
-            operator=operator,
-            method=tender.code,
-            reference=reference,
-            reason=reason,
-            subtotal=subtotal,
-            discount_amount=discount_amount,
-            tax_amount=tax_amount,
-            total_amount=total,
-            refunded_by=cashier_id,
-            created_at=refunded_at,
-        )
-        PosRefundItem.objects.bulk_create(
-            [
-                PosRefundItem(
-                    refund=refund,
-                    sale_item=line["item"],
-                    description=line["item"].description,
-                    quantity=line["quantity"],
-                    unit_price=line["unit_price"],
-                    tax_rate=line["tax_rate"],
-                    line_total=line["line_total"],
-                    restock=line["restock"],
+                subtotal = ZERO
+                tax_amount = ZERO
+                discount_amount = ZERO
+                lines = []
+                for sale_item_id in sorted(requested):
+                    row = requested[sale_item_id]
+                    item = sale_items.get(sale_item_id)
+                    if item is None:
+                        raise PosError("One of the refund lines is not part of this sale.")
+                    remaining = remaining_quantities[item.id]
+                    if row["quantity"] > remaining:
+                        raise PosError(
+                            f"Only {remaining:.2f} of {item.description} remain refundable."
+                        )
+                    remaining_quantities[item.id] -= row["quantity"]
+                    share = item.quantity and (row["quantity"] / item.quantity) or ZERO
+                    line_subtotal = money(item.line_total * share)
+                    line_discount = ZERO
+                    if locked_sale.subtotal and locked_sale.discount_amount:
+                        line_discount = money(
+                            locked_sale.discount_amount * line_subtotal / locked_sale.subtotal
+                        )
+                    line_supply = money(line_subtotal - line_discount)
+                    line_tax = money(line_supply * (item.tax_rate or ZERO) / HUNDRED)
+                    subtotal += line_subtotal
+                    discount_amount += line_discount
+                    tax_amount += line_tax
+                    lines.append(
+                        {
+                            "item": item,
+                            "quantity": row["quantity"],
+                            "restock": row["restock"],
+                            "unit_price": item.unit_price,
+                            "tax_rate": item.tax_rate or ZERO,
+                            "line_total": line_subtotal,
+                            "line_tax": line_tax,
+                            "discount_share": line_discount,
+                        }
+                    )
+                subtotal = money(subtotal)
+                discount_amount = money(discount_amount)
+                tax_amount = money(tax_amount)
+                total = money(subtotal - discount_amount + tax_amount)
+                refundable = money(locked_sale.total_amount - locked_sale.refunded_amount)
+                if refundable < ZERO:
+                    raise PosError("Existing refunds exceed the sale total.")
+                if total > refundable:
+                    raise PosError(
+                        f"The refund total {total:.2f} exceeds the remaining refundable amount {refundable:.2f}."
+                    )
+                if total <= ZERO:
+                    raise PosError("There is nothing left to refund on this sale.")
+
+                product_ids = sorted(
+                    {
+                        line["item"].product_id
+                        for line in lines
+                        if line["restock"]
+                        and line["item"].product_id is not None
+                        and line["item"].product.type != "service"
+                    }
                 )
-                for line in lines
-            ]
-        )
+                products = {
+                    product.id: product
+                    for product in Product.objects.select_for_update()
+                    .filter(id__in=product_ids)
+                    .order_by("pk")
+                }
+                refund = PosRefund.objects.create(
+                    refund_number=next_sequence("RFD", "pos_refunds", "refund_number"),
+                    sale=locked_sale,
+                    session=locked_session,
+                    operator=operator,
+                    method=tender.code,
+                    reference=reference,
+                    idempotency_key=key,
+                    reason=reason,
+                    subtotal=subtotal,
+                    discount_amount=discount_amount,
+                    tax_amount=tax_amount,
+                    total_amount=total,
+                    refunded_by=cashier_id,
+                    created_at=refunded_at,
+                )
+                PosRefundItem.objects.bulk_create(
+                    [
+                        PosRefundItem(
+                            refund=refund,
+                            sale_item=line["item"],
+                            description=line["item"].description,
+                            quantity=line["quantity"],
+                            unit_price=line["unit_price"],
+                            tax_rate=line["tax_rate"],
+                            line_total=line["line_total"],
+                            restock=line["restock"],
+                        )
+                        for line in lines
+                    ]
+                )
 
-        for line in lines:
-            product = line["item"].product
-            if not line["restock"] or product is None or product.type == "service":
-                continue
-            product = Product.objects.select_for_update().get(pk=product.pk)
-            before = product.current_stock or ZERO
-            after = before + line["quantity"]
-            product.current_stock = after
-            product.stock = int(after)
-            product.updated_by = cashier_id
-            product.save(update_fields=["current_stock", "stock", "updated_by", "updated_at"])
-            StockMovement.objects.create(
-                product_id=product.id,
-                movement_type="return_in",
-                quantity=line["quantity"],
-                quantity_before=before,
-                quantity_after=after,
-                reference_type="pos_refund",
-                reference_id=refund.id,
-                reference_number=refund.refund_number,
-                unit_price=line["unit_price"],
-                total_value=line["line_total"],
-                notes=f"Refund {refund.refund_number} of {locked.sale_number}",
-                created_by=cashier_id,
-                created_at=refunded_at,
-            )
+                for line in lines:
+                    product = products.get(line["item"].product_id)
+                    if not line["restock"] or product is None or product.type == "service":
+                        continue
+                    before = product.current_stock or ZERO
+                    after = before + line["quantity"]
+                    product.current_stock = after
+                    product.stock = int(after)
+                    product.updated_by = cashier_id
+                    product.save(
+                        update_fields=["current_stock", "stock", "updated_by", "updated_at"]
+                    )
+                    StockMovement.objects.create(
+                        product_id=product.id,
+                        movement_type="return_in",
+                        quantity=line["quantity"],
+                        quantity_before=before,
+                        quantity_after=after,
+                        reference_type="pos_refund",
+                        reference_id=refund.id,
+                        reference_number=refund.refund_number,
+                        unit_price=line["unit_price"],
+                        total_value=line["line_total"],
+                        notes=f"Refund {refund.refund_number} of {locked_sale.sale_number}",
+                        created_by=cashier_id,
+                        created_at=refunded_at,
+                    )
 
-        locked.refunded_amount = money(locked.refunded_amount + total)
-        locked.save(update_fields=["refunded_amount"])
+                locked_sale.refunded_amount = money(locked_sale.refunded_amount + total)
+                locked_sale.save(update_fields=["refunded_amount"])
 
-        from apps.pos import accounting
+                from apps.pos import accounting
 
-        journal = accounting.post_refund(refund, user_id=cashier_id)
-        _audit(
-            "pos.refund",
-            user_id=cashier_id,
-            table_name="pos_refunds",
-            record_id=refund.id,
-            new_data={
-                "refund_number": refund.refund_number,
-                "sale_number": locked.sale_number,
-                "session_id": session.id,
-                "actor_user_id": user_id,
-                "method": tender.code,
-                "total": str(total),
-                "reason": reason,
-                "journal_entry": journal.entry_number if journal else None,
-            },
-            ip_address=ip_address,
-            user_agent=user_agent,
-        )
+                journal = accounting.post_refund(refund, user_id=cashier_id)
+                _audit(
+                    "pos.refund",
+                    user_id=cashier_id,
+                    table_name="pos_refunds",
+                    record_id=refund.id,
+                    new_data={
+                        "refund_number": refund.refund_number,
+                        "sale_number": locked_sale.sale_number,
+                        "session_id": locked_session.id,
+                        "actor_user_id": user_id,
+                        "method": tender.code,
+                        "total": str(total),
+                        "reason": reason,
+                        "journal_entry": journal.entry_number,
+                    },
+                    ip_address=ip_address,
+                    user_agent=user_agent,
+                )
+            break
+        except IntegrityError:
+            if attempt == 0:
+                existing = PosRefund.objects.filter(idempotency_key=key).first()
+                if existing is not None:
+                    if existing.sale_id == sale.pk and existing.session_id == session.pk:
+                        return existing
+                    raise PosError(
+                        "This refund key was already used for a different sale or session."
+                    )
+            raise
 
     from apps.core.etims import enqueue_refund
 
@@ -1309,12 +1465,29 @@ def open_session(
     opening = money(_decimal(opening_float, "Opening float"))
     if opening < ZERO:
         raise PosError("The opening float cannot be negative.")
-    if PosSession.objects.filter(status="open", opened_by=user_id).exists():
-        raise PosError("You already have an open session. Close it first.")
-    if PosSession.objects.filter(status="open", terminal_name__iexact=terminal).exists():
-        raise PosError(f"{terminal} already has an open session.")
     now = timezone.now()
     with transaction.atomic():
+        tenant = current_tenant()
+        if tenant is not None and tenant is not ALL_TENANTS:
+            from apps.saas.models import Tenant
+
+            Tenant.objects.select_for_update().get(pk=tenant.pk)
+        if (
+            PosSession.objects.select_for_update()
+            .filter(status="open", opened_by=user_id)
+            .order_by("pk")
+            .first()
+            is not None
+        ):
+            raise PosError("You already have an open session. Close it first.")
+        if (
+            PosSession.objects.select_for_update()
+            .filter(status="open", terminal_name__iexact=terminal)
+            .order_by("pk")
+            .first()
+            is not None
+        ):
+            raise PosError(f"{terminal} already has an open session.")
         session = PosSession.objects.create(
             session_number=next_sequence("SES", "pos_sessions", "session_number"),
             terminal_name=terminal,

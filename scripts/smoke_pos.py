@@ -6,16 +6,20 @@ from decimal import Decimal
 
 import django
 
+from scripts.smoke_guard import require_smoke_context
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
 
 from django.db import transaction
 from django.test import Client as TestClient
 from django.utils import timezone
 
-from apps.core.models import Client, Invoice, InvoiceItem, Product, StockMovement
-from apps.core.tenancy import default_tenant, tenant_context
-from apps.pos.models import PosRefund, PosSale, PosSession
+from apps.core.models import ChartOfAccount, Client, Invoice, InvoiceItem, Product, StockMovement
+from apps.core.tenancy import tenant_context
+from apps.pos.accounting import account_mapping, validate_mapping
+from apps.pos.models import PosPaymentMethod, PosRefund, PosSale, PosSession
 from apps.pos.services import session_summary
 
 ZERO = Decimal("0.00")
@@ -26,8 +30,7 @@ class Rollback(Exception):
 
 
 client = TestClient(headers={"host": "localhost"})
-assert client.login(email="admin@sora.com", password="admin123")
-tenant = default_tenant()
+assert client.login(email=email, password=password)
 failures = []
 
 
@@ -80,7 +83,23 @@ try:
             customer = Client.objects.filter(status="active").first()
             water_before = water.current_stock
             session_id = session.id
+            mapping = account_mapping()
+            clearing_account = ChartOfAccount.objects.filter(
+                status="active", account_type="asset"
+            ).order_by("account_code").first()
+            if clearing_account is not None:
+                PosPaymentMethod.objects.filter(
+                    enabled=True, is_cash=False, is_credit=False, account_code=""
+                ).update(account_code=clearing_account.account_code)
+            mapping_errors = validate_mapping(mapping)
         check("till session created", session is not None)
+        check(
+            "strict POS accounting mappings valid",
+            not mapping_errors,
+            "; ".join(mapping_errors),
+        )
+        if mapping_errors:
+            raise RuntimeError("Configure active POS accounting mappings before smoke testing.")
         check("active customer available", customer is not None)
 
         response = client.get(f"/pos/sessions/{session_id}")
@@ -157,6 +176,7 @@ try:
                 f"qty_{water_item_id}": "1",
                 f"restock_{water_item_id}": "on",
                 "reason": "Damaged bottle",
+                "idempotency_key": "SMOKE-REFUND-A",
             },
         )
         check("POST refund", response.status_code == 302, response.status_code)
@@ -192,6 +212,7 @@ try:
                 "method": "cash",
                 f"qty_{water_item_id}": "2",
                 "reason": "Over-refund attempt",
+                "idempotency_key": "SMOKE-REFUND-OVER",
             },
         )
         check("over-refund stays on form", response.status_code == 200, response.status_code)
@@ -225,6 +246,7 @@ try:
                 "payments": [{"method": "cash", "amount": "700.00"}],
                 "discount": "62.00",
                 "customer_name": "Discount Test",
+                "client_reference": "SMOKE-SALE-B",
             },
         )
         data = response.json()
@@ -245,6 +267,7 @@ try:
                 f"qty_{water_b_item_id}": "1",
                 f"restock_{water_b_item_id}": "on",
                 "reason": "Partial return",
+                "idempotency_key": "SMOKE-REFUND-B",
             },
         )
         check("POST discounted refund", response.status_code == 302, response.status_code)
@@ -265,6 +288,7 @@ try:
                 "payments": [{"method": "credit", "amount": "69.60"}],
                 "client_id": customer.id,
                 "customer_name": customer.company_name,
+                "client_reference": "SMOKE-SALE-C",
             },
         )
         data = response.json()
@@ -292,6 +316,7 @@ try:
                 "session_id": session_id,
                 "items": [{"product_id": water.id, "quantity": 1}],
                 "payments": [{"method": "cash", "amount": "69.60"}],
+                "client_reference": "SMOKE-SALE-D",
             },
         )
         data = response.json()
@@ -347,6 +372,7 @@ try:
                 "session_id": session_id,
                 "items": [{"product_id": water.id, "quantity": 1}],
                 "payments": [{"method": "cash", "amount": "69.60"}],
+                "client_reference": "SMOKE-SALE-CLOSED",
             },
         )
         check("closed session blocks checkout", response.status_code == 400, response.status_code)

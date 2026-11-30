@@ -17,8 +17,11 @@ from urllib.parse import parse_qs, urlparse
 
 import django
 
+from scripts.smoke_guard import require_smoke_context, runtime_password
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
 
 from django.contrib.auth.hashers import make_password
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -127,10 +130,12 @@ tmp_media = tempfile.mkdtemp(prefix="sora-signatures-smoke-")
 try:
     with override_settings(MEDIA_ROOT=tmp_media):
         with transaction.atomic():
+            owner_a_password = runtime_password()
+            owner_b_password = runtime_password()
             outcome_a = provision_tenant(
                 company_name=f"Smoke Signatures A {stamp}",
                 admin_email=f"sig.a.{stamp}@example.com",
-                password="SmokeSignatures123!",
+                password=owner_a_password,
                 first_name="Ada",
                 last_name="Admin",
                 module_codes=["SORA_SIGNATURES"],
@@ -140,7 +145,7 @@ try:
             outcome_b = provision_tenant(
                 company_name=f"Smoke Signatures B {stamp}",
                 admin_email=f"sig.b.{stamp}@example.com",
-                password="SmokeSignatures123!",
+                password=owner_b_password,
                 first_name="Bola",
                 last_name="Admin",
                 module_codes=["SORA_SIGNATURES"],
@@ -150,8 +155,8 @@ try:
 
             client_a = TestClient(headers={"host": "localhost"})
             client_b = TestClient(headers={"host": "localhost"})
-            client_a.force_login(owner_a)
-            client_b.force_login(owner_b)
+            assert client_a.login(email=owner_a.email, password=owner_a_password)
+            assert client_b.login(email=owner_b.email, password=owner_b_password)
 
             # ----------------------------------------------------------
             # Workspace pages, starter content and UI
@@ -997,10 +1002,12 @@ try:
             # ----------------------------------------------------------
             # Submodule RBAC and navigation visibility
             # ----------------------------------------------------------
+            viewer_password = runtime_password()
+            grant_password = runtime_password()
             viewer = User.objects.create(
                 username=f"smoke_sig_viewer_{stamp}",
                 email=f"smoke.viewer.{stamp}@example.com",
-                password=make_password("SmokeSignatures123!"),
+                password=make_password(viewer_password),
                 first_name="Vera",
                 last_name="Viewer",
                 role="viewer",
@@ -1009,7 +1016,7 @@ try:
             grant_user = User.objects.create(
                 username=f"smoke_sig_grant_{stamp}",
                 email=f"smoke.grant.{stamp}@example.com",
-                password=make_password("SmokeSignatures123!"),
+                password=make_password(grant_password),
                 first_name="Gale",
                 last_name="Employee",
                 role="employee",
@@ -1028,7 +1035,7 @@ try:
                     granted_by=owner_a,
                 )
             viewer_client = TestClient(headers={"host": "localhost"})
-            viewer_client.force_login(viewer)
+            assert viewer_client.login(email=viewer.email, password=viewer_password)
             response = viewer_client.get("/signatures/")
             viewer_page = response.content.decode("utf-8", "replace")
             check("viewer_dashboard", response.status_code == 200, response.status_code)
@@ -1043,7 +1050,7 @@ try:
             )
 
             grant_client = TestClient(headers={"host": "localhost"})
-            grant_client.force_login(grant_user)
+            assert grant_client.login(email=grant_user.email, password=grant_password)
             response = grant_client.get("/signatures/employees")
             grant_page = response.content.decode("utf-8", "replace")
             check("grant_employees_ok", response.status_code == 200, response.status_code)

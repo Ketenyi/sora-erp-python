@@ -626,7 +626,7 @@ class WalletDeviceRegistration(TenantScopedModel):
         WalletPass, on_delete=models.CASCADE, related_name="device_registrations"
     )
     device_library_identifier = models.CharField(max_length=255, db_index=True)
-    push_token = models.CharField(max_length=255, blank=True)
+    push_token = models.TextField(blank=True)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(null=True, blank=True)
 
@@ -637,3 +637,12 @@ class WalletDeviceRegistration(TenantScopedModel):
 
     def __str__(self):
         return f"{self.pass_record_id} @ {self.device_library_identifier[:12]}"
+
+    def save(self, *args, **kwargs):
+        if self.push_token:
+            self.push_token = encrypt_secret(self.push_token)
+        super().save(*args, **kwargs)
+
+    @property
+    def push_token_plain(self) -> str:
+        return decrypt_secret(self.push_token or "")

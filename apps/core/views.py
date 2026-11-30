@@ -23,8 +23,9 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from apps.core.crypto import decrypt_secret, encrypt_secret
-from apps.core.permissions import ADMIN_ROLES, get_access
+from apps.core.crypto import decrypt_secret, encrypt_secret, hash_session_key
+from apps.core.permissions import get_access
+from apps.core.tenancy import tenant_context
 from apps.core.security import (
     client_ip,
     consume_backup_code,
@@ -136,11 +137,12 @@ def _post_login_redirect(request, user):
     landing = tenant_landing_url(membership.tenant)
     if landing != "/dashboard":
         return redirect(landing)
-    if user.role in ADMIN_ROLES:
-        return redirect("/admin/dashboard")
-    access = get_access(user)
-    if access.has_module("sales"):
-        return redirect("/sales/dashboard")
+    with tenant_context(membership.tenant):
+        access = get_access(user)
+        if access.is_admin:
+            return redirect("/admin/dashboard")
+        if access.has_module("sales"):
+            return redirect("/sales/dashboard")
     return redirect("/dashboard")
 
 
@@ -951,7 +953,7 @@ def presence_update(request):
     from apps.core.models import UserActivityLog
 
     user = request.user
-    session_key = request.session.session_key or ""
+    session_key = hash_session_key(request.session.session_key or "")
     last = (
         UserActivityLog.objects.filter(
             user_id=user.id, activity_type="heartbeat", session_id=session_key

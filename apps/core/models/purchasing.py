@@ -68,6 +68,7 @@ class GoodsReceipt(TenantScopedModel):
     receipt_date = models.DateField()
     invoice_number = models.CharField(max_length=50, null=True, blank=True)
     delivery_note = models.CharField(max_length=100, null=True, blank=True)
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
     status = models.CharField(max_length=9, choices=[('draft', 'Draft'), ('confirmed', 'Confirmed'), ('cancelled', 'Cancelled')], null=True, blank=True, default='draft')
     notes = models.TextField(null=True, blank=True)
     received_by = models.IntegerField(db_index=True)
@@ -77,6 +78,14 @@ class GoodsReceipt(TenantScopedModel):
     class Meta:
         unique_together = (("tenant", "grn_number"),)
         db_table = "goods_receipts"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "idempotency_key"],
+                condition=~models.Q(idempotency_key__isnull=True)
+                & ~models.Q(idempotency_key=""),
+                name="uniq_goods_receipt_idempotency_per_tenant",
+            ),
+        ]
 
     def __str__(self):
         return f"GoodsReceipt {self.pk}"
@@ -166,6 +175,7 @@ class SupplierPayment(TenantScopedModel):
     payment_method = models.CharField(max_length=13, choices=[('cash', 'Cash'), ('bank_transfer', 'Bank Transfer'), ('cheque', 'Cheque'), ('mobile_money', 'Mobile Money'), ('credit_card', 'Credit Card')])
     bank_account_id = models.IntegerField(null=True, db_index=True)
     reference = models.CharField(max_length=100, null=True, blank=True)
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
     notes = models.TextField(null=True, blank=True)
     created_by = models.IntegerField(db_index=True)
     created_at = models.DateTimeField()
@@ -173,6 +183,14 @@ class SupplierPayment(TenantScopedModel):
     class Meta:
         unique_together = (("tenant", "payment_number"),)
         db_table = "supplier_payments"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "idempotency_key"],
+                condition=~models.Q(idempotency_key__isnull=True)
+                & ~models.Q(idempotency_key=""),
+                name="uniq_supplier_payment_idempotency_per_tenant",
+            ),
+        ]
 
     def __str__(self):
         return f"SupplierPayment {self.pk}"

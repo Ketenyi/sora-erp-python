@@ -13,13 +13,14 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.mail import EmailMessage, get_connection
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.core.access_catalog import MODULE_CATALOG, MODULE_LABELS, submodule_label
+from apps.core.crypto import decrypt_secret
 from apps.core.mail import verify_identity
 from apps.core.models import (
     AuditLog,
@@ -38,7 +39,11 @@ from apps.core.models import (
     User,
     UserRole,
 )
-from apps.core.permissions import admin_required as _admin_required, get_access
+from apps.core.permissions import (
+    admin_required as _admin_required,
+    clear_access_cache,
+    get_access,
+)
 from apps.core.services import get_company_settings, set_company_setting
 from apps.core.ui import paginate
 from apps.core.uploads import save_tenant_upload
@@ -356,18 +361,28 @@ def company(request):
     )
 
 
+def _require_settings_tenant(request):
+    tenant = getattr(request, "tenant", None)
+    if tenant is None:
+        raise PermissionDenied("Select a workspace before managing users and roles.")
+    return tenant
+
+
 @login_required
 @admin_required
 def users(request):
+    _require_settings_tenant(request)
     query = (request.GET.get("q") or "").strip()
     role_filter = request.GET.get("role") or ""
     status_filter = request.GET.get("status") or ""
     queryset = User.objects.all()
     role_ids = _licensed_role_ids(_module_key_scope(request))
     membership_statuses = {}
+    membership_roles = {}
     if getattr(request, "tenant", None) is not None:
         memberships = TenantMembership.objects.filter(tenant=request.tenant)
         membership_statuses = dict(memberships.values_list("user_id", "status"))
+        membership_roles = dict(memberships.values_list("user_id", "role"))
         tenant_user_ids = list(membership_statuses)
         queryset = queryset.filter(id__in=tenant_user_ids)
     if query:
@@ -378,7 +393,16 @@ def users(request):
             | Q(last_name__icontains=query)
         )
     if role_filter:
-        queryset = queryset.filter(role=role_filter)
+        if getattr(request, "tenant", None) is not None:
+            queryset = queryset.filter(
+                id__in=[
+                    user_id
+                    for user_id, role in membership_roles.items()
+                    if role == role_filter
+                ]
+            )
+        else:
+            queryset = queryset.filter(role=role_filter)
     if status_filter:
         if membership_statuses:
             user_ids_with_status = [
@@ -407,8 +431,15 @@ def users(request):
             if membership_status
             else user.get_status_display()
         )
-        user.workspace_role_label = dict(_primary_role_choices(request)).get(
-            user.role, "Role assignment needs review"
+        user.workspace_role_label = (
+            dict(TenantMembership._meta.get_field("role").choices).get(
+                membership_roles.get(user.id),
+                "Role assignment needs review",
+            )
+            if membership_roles
+            else dict(_primary_role_choices(request)).get(
+                user.role, "Role assignment needs review"
+            )
         )
         user.employee = (
             Employee.objects.filter(id=user.employee_id).first()
@@ -441,9 +472,9 @@ def users(request):
 
 
 def _user_form(request, user: User | None = None):
+    tenant = _require_settings_tenant(request)
     roles = _role_queryset(request)
     role_ids = list(roles.values_list("id", flat=True))
-    tenant = getattr(request, "tenant", None)
     membership = (
         TenantMembership.objects.filter(tenant=tenant, user=user).first()
         if tenant is not None and user is not None
@@ -472,21 +503,23 @@ def _user_form(request, user: User | None = None):
                 f"This workspace has reached its {tenant.max_users}-user license limit.",
             )
         if form.is_valid():
-            saved = form.save()
-            if tenant is not None:
+            with transaction.atomic():
+                saved = form.save()
                 workspace_membership, created = TenantMembership.objects.get_or_create(
                     tenant=tenant,
                     user=saved,
                     defaults={
-                        "role": "member",
+                        "role": form.cleaned_data["membership_role"],
                         "status": form.cleaned_data["membership_status"],
                     },
                 )
                 if not created:
+                    workspace_membership.role = form.cleaned_data["membership_role"]
                     workspace_membership.status = form.cleaned_data[
                         "membership_status"
                     ]
-                    workspace_membership.save(update_fields=["status"])
+                    workspace_membership.save(update_fields=["role", "status"])
+                clear_access_cache(saved)
             action = "updated" if user else "created"
             messages.success(request, f"User {saved.email} {action}.")
             return redirect("/settings/users")
@@ -530,18 +563,19 @@ def user_create(request):
 @login_required
 @admin_required
 def user_edit(request, id):
+    tenant = _require_settings_tenant(request)
     user = get_object_or_404(User, pk=id)
-    tenant = getattr(request, "tenant", None)
     if tenant is not None and not TenantMembership.objects.filter(
-        tenant=tenant, user=user, status="active"
+        tenant=tenant, user=user
     ).exists():
-        raise PermissionDenied("This user is not an active member of this workspace.")
+        raise PermissionDenied("This user is not a member of this workspace.")
     return _user_form(request, user)
 
 
 @login_required
 @admin_required
 def user_delete(request, id):
+    tenant = _require_settings_tenant(request)
     if request.method != "POST":
         return redirect("/settings/users")
     user = get_object_or_404(User, pk=id)
@@ -555,6 +589,7 @@ def user_delete(request, id):
         )
         membership.status = "disabled"
         membership.save(update_fields=["status"])
+        clear_access_cache(user)
         messages.success(
             request,
             f"{user.email} was removed from this workspace. Their account in other workspaces is unchanged.",
@@ -651,6 +686,8 @@ def _role_queryset(request):
 
 
 def _primary_role_choices(request):
+    if getattr(request, "tenant", None) is not None:
+        return TenantMembership._meta.get_field("role").choices
     module_keys = _module_key_scope(request)
     if module_keys is None:
         return User.ROLE_CHOICES
@@ -676,6 +713,7 @@ def _permission_groups(permission_modules=None):
 @login_required
 @admin_required
 def roles(request):
+    _require_settings_tenant(request)
     permission_modules = _permission_module_scope(request)
     role_ids = _licensed_role_ids(permission_modules)
     rows = list(
@@ -690,9 +728,10 @@ def roles(request):
     )
     permission_rows = RolePermission.objects.all()
     if permission_modules is not None:
-        permission_rows = permission_rows.filter(
-            permission__module__in=permission_modules
-        )
+        permission_ids = Permission.objects.filter(
+            module__in=permission_modules
+        ).values_list("id", flat=True)
+        permission_rows = permission_rows.filter(permission_id__in=permission_ids)
     permission_counts = dict(
         permission_rows.values("role_id")
         .annotate(total=Count("id"))
@@ -719,6 +758,7 @@ def roles(request):
 
 
 def _role_form(request, role: Role | None = None):
+    _require_settings_tenant(request)
     permission_modules = _permission_module_scope(request)
     if request.method == "POST":
         form = RoleForm(
@@ -766,6 +806,7 @@ def role_create(request):
 @login_required
 @admin_required
 def role_edit(request, id):
+    _require_settings_tenant(request)
     role_ids = _licensed_role_ids(_permission_module_scope(request))
     queryset = Role.objects.all() if role_ids is None else Role.objects.filter(id__in=role_ids)
     return _role_form(request, get_object_or_404(queryset, pk=id))
@@ -774,6 +815,7 @@ def role_edit(request, id):
 @login_required
 @admin_required
 def role_delete(request, id):
+    _require_settings_tenant(request)
     if request.method != "POST":
         return redirect("/settings/roles")
     role_ids = _licensed_role_ids(_permission_module_scope(request))
@@ -792,12 +834,12 @@ def role_delete(request, id):
 @login_required
 @admin_required
 def multi_roles(request):
+    tenant = _require_settings_tenant(request)
     roles_queryset = _role_queryset(request)
     scoped_role_ids = list(roles_queryset.values_list("id", flat=True))
     primary_roles = _primary_role_choices(request)
     if request.method == "POST":
         user_queryset = User.objects.all()
-        tenant = getattr(request, "tenant", None)
         if tenant is not None:
             tenant_user_ids = TenantMembership.objects.filter(
                 tenant=tenant
@@ -809,32 +851,39 @@ def multi_roles(request):
         if primary_role not in valid_roles:
             messages.error(request, "Select a valid primary role.")
             return redirect("/settings/multi-roles")
-        user.role = primary_role
-        user.save(update_fields=["role", "updated_at"])
-        submitted_role_ids = request.POST.getlist("additional_roles")
-        valid_ids = set(
-            roles_queryset.filter(id__in=submitted_role_ids).values_list("id", flat=True)
-        )
-        scoped_assignments = UserRole.objects.filter(user_id=user.id)
-        scoped_assignments = scoped_assignments.filter(role_id__in=scoped_role_ids)
-        scoped_assignments.delete()
-        for role_id in valid_ids:
-            UserRole.objects.get_or_create(user_id=user.id, role_id=role_id)
+        with transaction.atomic():
+            membership = get_object_or_404(
+                TenantMembership,
+                tenant=tenant,
+                user=user,
+            )
+            membership.role = primary_role
+            membership.save(update_fields=["role"])
+            submitted_role_ids = request.POST.getlist("additional_roles")
+            valid_ids = set(
+                roles_queryset.filter(id__in=submitted_role_ids).values_list("id", flat=True)
+            )
+            scoped_assignments = UserRole.objects.filter(user_id=user.id)
+            scoped_assignments = scoped_assignments.filter(role_id__in=scoped_role_ids)
+            scoped_assignments.delete()
+            for role_id in valid_ids:
+                UserRole.objects.get_or_create(user_id=user.id, role_id=role_id)
+            clear_access_cache(user)
         messages.success(request, f"Roles updated for {user.get_full_name()}.")
         return redirect("/settings/multi-roles")
 
     rows = []
     role_choices = list(roles_queryset)
-    users_qs = User.objects.order_by("first_name", "last_name", "id")
-    if getattr(request, "tenant", None) is not None:
-        tenant_user_ids = TenantMembership.objects.filter(
-            tenant=request.tenant
-        ).values_list("user_id", flat=True)
-        users_qs = users_qs.filter(id__in=tenant_user_ids)
+    memberships = TenantMembership.objects.filter(tenant=tenant)
+    membership_by_user = {membership.user_id: membership for membership in memberships}
+    users_qs = User.objects.filter(
+        id__in=membership_by_user
+    ).order_by("first_name", "last_name", "id")
     for user in users_qs:
         rows.append(
             {
                 "user": user,
+                "membership": membership_by_user[user.id],
                 "selected_role_ids": set(
                     UserRole.objects.filter(user_id=user.id).values_list(
                         "role_id", flat=True
@@ -1352,7 +1401,7 @@ def etims(request):
 @admin_required
 @licensed_module_required("SORA_POS")
 def pos_settings(request):
-    from apps.pos.accounting import mapping_context, validate_mapping
+    from apps.pos.accounting import DEFAULT_MAPPING, mapping_context, validate_mapping
     from apps.pos.models import PosPaymentMethod
     from apps.pos.services import sync_payment_methods
 
@@ -1370,10 +1419,26 @@ def pos_settings(request):
         if action == "policy":
             policy_form = PosSettingsForm(request.POST, initial_settings=settings)
             if policy_form.is_valid():
-                policy_form.save()
-                messages.success(request, "POS policy saved.")
-                return redirect("/settings/pos")
-            messages.error(request, "Please correct the POS policy fields.")
+                proposed_mapping = {
+                    key: policy_form.cleaned_data.get(f"pos_{key}_account")
+                    or default
+                    for key, default in DEFAULT_MAPPING.items()
+                }
+                mapping_errors = validate_mapping(proposed_mapping)
+                if mapping_errors:
+                    missing_accounts = mapping_errors
+                    messages.error(
+                        request,
+                        "POS accounting mappings need attention: "
+                        + "; ".join(mapping_errors)
+                        + ".",
+                    )
+                else:
+                    policy_form.save()
+                    messages.success(request, "POS policy saved.")
+                    return redirect("/settings/pos")
+            else:
+                messages.error(request, "Please correct the POS policy fields.")
         elif action == "method":
             instance = None
             method_id = request.POST.get("method_id")
@@ -1397,7 +1462,16 @@ def pos_settings(request):
                     messages.success(request, f"Tender {method.label} saved.")
                     return redirect("/settings/pos")
             else:
-                messages.error(request, "Please correct the tender details.")
+                details = [
+                    str(error)
+                    for errors in method_form.errors.values()
+                    for error in errors
+                ]
+                messages.error(
+                    request,
+                    "Please correct the tender details"
+                    + (": " + " ".join(details) if details else "."),
+                )
         elif action == "seed":
             created = 0
             from apps.pos.models import DEFAULT_PAYMENT_METHODS
@@ -1470,7 +1544,7 @@ def openai_settings(request):
     def test(values):
         if not values.get("openai_enabled"):
             return False, "Enable the AI assistant before testing."
-        key = values.get("openai_api_key") or ""
+        key = decrypt_secret(values.get("openai_api_key") or "")
         if not key:
             return False, "Add an OpenAI API key."
         return True, "Credentials are present. External API calls require network access."
@@ -1492,7 +1566,9 @@ def zoho(request):
     def test(values):
         if not values.get("zoho_presence_enabled"):
             return False, "Enable Zoho presence before testing."
-        if not values.get("zoho_client_id") or not values.get("zoho_client_secret"):
+        if not values.get("zoho_client_id") or not decrypt_secret(
+            values.get("zoho_client_secret") or ""
+        ):
             return False, "Client ID and client secret are required."
         return True, "Zoho credentials are present. Full presence sync requires a refresh token."
 
@@ -1539,7 +1615,9 @@ def sso(request):
             ready = [
                 provider.provider
                 for provider in providers
-                if provider.enabled and provider.client_id and provider.client_secret
+                if provider.enabled
+                and provider.client_id
+                and provider.client_secret_plain
             ]
             if ready:
                 messages.success(
@@ -1605,7 +1683,7 @@ def system(request):
     counts = {
         "users": User.objects.count(),
         "active_users": User.objects.filter(status="active").count(),
-        "roles": Role.objects.count(),
+        "roles": Role.objects.all_tenants().count(),
         "permissions": Permission.objects.count(),
         "clients": Client.objects.filter(deleted_at__isnull=True).count(),
         "invoices": Invoice.objects.count(),

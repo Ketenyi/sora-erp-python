@@ -10,8 +10,11 @@ from datetime import datetime, timedelta
 
 import django
 
+from scripts.smoke_guard import require_smoke_context, runtime_password
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
 
 from django.db import transaction
 from django.test import Client as TestClient
@@ -54,10 +57,11 @@ def location(response):
 stamp = int(timezone.now().timestamp())
 
 with transaction.atomic():
+    owner_password = runtime_password()
     outcome = provision_tenant(
         company_name="Smoke Standalone POS",
         admin_email=f"standalone.{stamp}@example.com",
-        password="Standalone123!",
+        password=owner_password,
         first_name="Standalone",
         last_name="Owner",
         module_codes=["SORA_POS"],
@@ -66,7 +70,7 @@ with transaction.atomic():
     tenant = outcome["tenant"]
     owner = outcome["user"]
     client = TestClient(headers={"host": "localhost"})
-    client.force_login(owner)
+    assert client.login(email=owner.email, password=owner_password)
 
     # ------------------------------------------------------------------
     # Manifest for a single-module (standalone) workspace

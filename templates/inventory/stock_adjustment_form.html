@@ -19,7 +19,7 @@
 </div>
 
 <div class="alert alert-info" style="background:#fef3c7; color:#92400e; border-radius:8px; padding:12px 16px; font-size:13px; margin-bottom:16px;">
-    <i class="fas fa-exclamation-triangle"></i> Stock is updated immediately when the adjustment is saved. It is created as a draft for review, matching the legacy behaviour.
+    <i class="fas fa-exclamation-triangle"></i> Saving creates a draft only. Stock and movement history change when the draft is approved.
 </div>
 
 <form method="post" action="/inventory/stock-adjustments/store" id="adjustmentForm">
@@ -85,7 +85,7 @@
             </table>
         </div>
         <div style="padding: 10px 20px 18px; color:#64748b; font-size:12px;">
-            Tip: empty rows are ignored. A decrease cannot take stock below zero.
+            Tip: empty rows are ignored. Approval rejects decreases that exceed available stock; quantities are never clamped.
         </div>
     </div>
 
@@ -134,8 +134,8 @@ function updateRow(row) {
     const qty = parseFloat(qtyInput?.value || 0) || 0;
     let next = product.stock;
     if (typeSelect.value === 'increase') next = product.stock + qty;
-    else next = Math.max(product.stock - qty, 0);
-    const invalid = typeSelect.value === 'decrease' && qty > product.stock;
+    else next = product.stock - qty;
+    const invalid = typeSelect.value === 'decrease' && next < 0;
     currentCell.textContent = product.stock.toFixed(2) + ' ' + product.unit;
     newCell.innerHTML = '<span style="font-weight:600; color:' + (invalid ? '#dc2626' : '#10b981') + ';">' + next.toFixed(2) + ' ' + product.unit + '</span>';
 }

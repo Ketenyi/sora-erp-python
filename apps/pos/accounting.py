@@ -1,23 +1,15 @@
-"""Balanced double-entry postings for POS sales, refunds and voids.
-
-Account mapping is stored in workspace settings and on each tender type, so a
-workspace can point POS activity at its own chart of accounts without code
-changes. Posting is best-effort: a missing chart of accounts never blocks a
-sale, but every created entry is validated to balance before it is written.
-"""
+"""Balanced, mandatory double-entry postings for POS sales, refunds and voids."""
 
 from __future__ import annotations
 
-import logging
 from decimal import Decimal
 
 from django.utils import timezone
 
+from apps.accounts.services import AccountingError, journal_number, post_entry
 from apps.core.models import ChartOfAccount, JournalEntry, JournalEntryLine
 from apps.core.services import get_company_settings
 from apps.pos.models import PosPaymentMethod
-
-logger = logging.getLogger(__name__)
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -43,114 +35,39 @@ def account_mapping() -> dict[str, str]:
     return mapping
 
 
-def _accounts(codes: set[str]) -> dict[str, ChartOfAccount]:
-    if not codes:
-        return {}
-    return {
-        row.account_code: row
-        for row in ChartOfAccount.objects.filter(account_code__in=codes)
-    }
+def method_lookup(code: str) -> PosPaymentMethod | None:
+    return PosPaymentMethod.objects.filter(code=code).first()
 
 
-def _post(
-    *,
-    entry_number: str,
-    entry_date,
-    description: str,
-    reference: str,
-    lines: list[tuple[str, Decimal, Decimal, str]],
-    user_id: int | None,
-) -> JournalEntry | None:
-    """Write a balanced, posted journal entry.
-
-    Returns ``None`` when the chart of accounts does not cover the mapping;
-    callers treat accounting as an enhancement, not a sale precondition.
-    """
-    cleaned = []
-    debit_total = ZERO
-    credit_total = ZERO
-    for code, debit, credit, memo in lines:
-        debit = money(debit)
-        credit = money(credit)
-        if debit < ZERO or credit < ZERO:
-            return None
-        if debit and credit:
-            return None
-        if debit:
-            debit_total += debit
-        if credit:
-            credit_total += credit
-        if debit or credit:
-            cleaned.append((code, debit, credit, memo))
-    if not cleaned or money(debit_total) != money(credit_total):
-        return None
-    if money(debit_total) <= ZERO:
-        return None
-    codes = {line[0] for line in cleaned}
-    accounts = _accounts(codes)
-    if len(accounts) != len(codes):
-        logger.warning("POS journal skipped: missing accounts %s", sorted(codes - set(accounts)))
-        return None
-    if JournalEntry.objects.filter(entry_number=entry_number).exists():
-        return None
-    now = timezone.now()
-    entry = JournalEntry.objects.create(
-        entry_number=entry_number,
-        entry_date=entry_date,
-        description=description,
-        reference=reference,
-        status="posted",
-        created_by=user_id or 0,
-        created_at=now,
-        posted_at=now,
-        posted_by=user_id,
+def _tender_account(method: PosPaymentMethod, mapping: dict[str, str]) -> str:
+    code = (method.account_code or "").strip()
+    if code:
+        return code
+    if method.is_cash:
+        return mapping["cash"]
+    if method.is_credit:
+        return mapping["receivable"]
+    raise AccountingError(
+        f"Tender {method.label} ({method.code}) requires an account code."
     )
-    for code, debit, credit, memo in cleaned:
-        account = accounts[code]
-        if debit:
-            JournalEntryLine.objects.create(
-                journal_entry_id=entry.id,
-                account_id=account.id,
-                entry_type="debit",
-                amount=debit,
-                description=memo,
-                created_at=now,
-            )
-            account.current_balance = money((account.current_balance or ZERO) + debit)
-        if credit:
-            JournalEntryLine.objects.create(
-                journal_entry_id=entry.id,
-                account_id=account.id,
-                entry_type="credit",
-                amount=credit,
-                description=memo,
-                created_at=now,
-            )
-            account.current_balance = money((account.current_balance or ZERO) - credit)
-        account.save(update_fields=["current_balance"])
-    return entry
-
-
-def _tender_accounts() -> dict[str, str]:
-    mapping = account_mapping()
-    rows = {}
-    for method in PosPaymentMethod.objects.all():
-        code = (method.account_code or "").strip()
-        if method.is_credit:
-            code = code or mapping["receivable"]
-        rows[method.code] = code or mapping["cash"]
-    return rows
 
 
 def _tender_row(method_code: str, mapping: dict[str, str]) -> str:
-    accounts = _tender_accounts()
-    return accounts.get(method_code) or mapping["cash"]
+    method = method_lookup(method_code)
+    if method is None:
+        raise AccountingError(f"Unknown POS tender mapping: {method_code}")
+    return _tender_account(method, mapping)
 
 
-def post_sale(sale, *, user_id: int | None = None) -> JournalEntry | None:
+def post_sale(sale, *, user_id: int | None = None) -> JournalEntry:
     """Post a completed POS sale: tenders and receivables against revenue/VAT."""
     if sale.status != "completed":
-        return None
+        raise AccountingError("Only completed POS sales can be posted.")
+    return _post_sale_document(sale, user_id=user_id)
+
+
+def _post_sale_document(sale, *, user_id: int | None = None) -> JournalEntry:
+    """Build the sale journal, including for an audited legacy-void backfill."""
     mapping = account_mapping()
     payment_rows = []
     for payment in sale.payments.all():
@@ -158,29 +75,31 @@ def post_sale(sale, *, user_id: int | None = None) -> JournalEntry | None:
         if amount <= ZERO:
             continue
         method = method_lookup(payment.method)
+        if method is None:
+            raise AccountingError(f"Unknown POS tender mapping: {payment.method}")
         payment_rows.append(
             {
                 "amount": amount,
                 "method": method,
-                "account": _tender_row(payment.method, mapping),
+                "account": _tender_account(method, mapping),
             }
         )
     if not payment_rows:
-        return None
+        raise AccountingError("A POS sale must have a payment before it can be posted.")
 
-    cash_payments = [row for row in payment_rows if row["method"] and row["method"].is_cash]
+    cash_payments = [row for row in payment_rows if row["method"].is_cash]
     change = money(sale.change_amount)
 
     lines: list[tuple[str, Decimal, Decimal, str]] = []
     for row in payment_rows:
-        if row["method"] and row["method"].is_cash:
+        if row["method"].is_cash:
             continue
         lines.append(
             (
                 row["account"],
                 row["amount"],
                 ZERO,
-                f"{row['method'].label if row['method'] else 'Tender'} received",
+                f"{row['method'].label} received",
             )
         )
     remaining_change = change
@@ -196,30 +115,31 @@ def post_sale(sale, *, user_id: int | None = None) -> JournalEntry | None:
                     row["account"],
                     amount,
                     ZERO,
-                    f"{row['method'].label if row['method'] else 'Cash'} received",
+                    f"{row['method'].label} received",
                 )
             )
     if remaining_change:
-        return None
+        raise AccountingError("POS change exceeds the cash tendered.")
 
     total = money(sale.total_amount)
+    if total <= ZERO:
+        raise AccountingError("A POS sale total must be greater than zero.")
     debit_total = money(sum((line[1] for line in lines), ZERO))
     if debit_total != total:
-        logger.warning(
-            "POS journal skipped for %s: tenders %s do not match total %s",
-            sale.sale_number,
-            debit_total,
-            total,
+        raise AccountingError(
+            f"POS tenders {debit_total} do not match sale total {total}."
         )
-        return None
 
     tax = money(sale.tax_amount)
+    if tax < ZERO or tax > total:
+        raise AccountingError("POS tax must be between zero and the sale total.")
     revenue = money(total - tax)
-    lines.append((mapping["sales"], ZERO, revenue, "POS sales revenue"))
+    if revenue:
+        lines.append((mapping["sales"], ZERO, revenue, "POS sales revenue"))
     if tax:
         lines.append((mapping["vat"], ZERO, tax, "POS output VAT"))
-    return _post(
-        entry_number=f"POS-{sale.sale_number}",
+    return post_entry(
+        entry_number=journal_number("POS", sale.sale_number),
         entry_date=timezone.localtime(sale.created_at).date(),
         description=f"POS sale {sale.sale_number} · {sale.session.terminal_name}",
         reference=sale.sale_number,
@@ -228,23 +148,46 @@ def post_sale(sale, *, user_id: int | None = None) -> JournalEntry | None:
     )
 
 
-def reverse_sale(sale, *, user_id: int | None = None) -> JournalEntry | None:
-    """Reverse the original sale entry when a sale is voided."""
-    original = JournalEntry.objects.filter(entry_number=f"POS-{sale.sale_number}").first()
+def reverse_sale(sale, *, user_id: int | None = None) -> JournalEntry:
+    """Reverse the original posted sale entry when a sale is voided."""
+    original_number = journal_number("POS", sale.sale_number)
+    original = JournalEntry.objects.filter(entry_number=original_number).first()
     if original is None:
-        return None
-    if JournalEntry.objects.filter(entry_number=f"POSV-{sale.sale_number}").exists():
-        return None
+        # Older releases allowed completed sales without a journal. Rebuild the
+        # missing original from the immutable sale, then reverse it in the same
+        # transaction so the net ledger effect of the void remains zero.
+        _post_sale_document(sale, user_id=user_id)
+        original = JournalEntry.objects.filter(entry_number=original_number).first()
+    if original is None or original.status != "posted":
+        raise AccountingError(
+            f"Cannot void {sale.sale_number}: its original POS journal is not posted."
+        )
+    reversal = JournalEntry.objects.filter(
+        entry_number=journal_number("POSV", sale.sale_number)
+    ).first()
+    if reversal is not None:
+        if reversal.status != "posted":
+            raise AccountingError("The POS void journal is not posted.")
+        return reversal
+
+    original_lines = list(
+        JournalEntryLine.objects.filter(journal_entry_id=original.id).order_by("id")
+    )
+    account_ids = {line.account_id for line in original_lines}
+    accounts = {
+        row.id: row
+        for row in ChartOfAccount.objects.filter(id__in=account_ids).order_by("id")
+    }
+    if len(accounts) != len(account_ids):
+        raise AccountingError("One or more original POS journal accounts are missing.")
     lines = []
-    for row in JournalEntryLine.objects.filter(journal_entry_id=original.id):
-        account = ChartOfAccount.objects.filter(pk=row.account_id).first()
-        if account is None:
-            return None
+    for row in original_lines:
+        account = accounts[row.account_id]
         debit = row.amount if row.entry_type == "credit" else ZERO
         credit = row.amount if row.entry_type == "debit" else ZERO
         lines.append((account.account_code, debit, credit, f"Void of {sale.sale_number}"))
-    return _post(
-        entry_number=f"POSV-{sale.sale_number}",
+    return post_entry(
+        entry_number=journal_number("POSV", sale.sale_number),
         entry_date=timezone.localdate(),
         description=f"Void POS sale {sale.sale_number}",
         reference=sale.sale_number,
@@ -253,35 +196,36 @@ def reverse_sale(sale, *, user_id: int | None = None) -> JournalEntry | None:
     )
 
 
-def post_refund(refund, *, user_id: int | None = None) -> JournalEntry | None:
+def post_refund(refund, *, user_id: int | None = None) -> JournalEntry:
     """Post a refund: sales returns and VAT against the refund tender."""
     mapping = account_mapping()
     total = money(refund.total_amount)
     if total <= ZERO:
-        return None
+        raise AccountingError("A POS refund total must be greater than zero.")
     tax = money(refund.tax_amount)
+    if tax < ZERO or tax > total:
+        raise AccountingError("POS refund tax must be between zero and the refund total.")
     net = money(total - tax)
     method = method_lookup(refund.method)
-    account = _tender_row(refund.method, mapping)
-    if method and method.is_credit:
-        return None
-    lines = [
-        (mapping["refund"], net, ZERO, f"Refund {refund.refund_number}"),
-        (mapping["vat"], tax, ZERO, f"VAT reversal {refund.refund_number}"),
-        (account, ZERO, total, f"{method.label if method else refund.method} refund"),
-    ]
-    return _post(
-        entry_number=f"POSR-{refund.refund_number}",
+    if method is None:
+        raise AccountingError(f"Unknown POS tender mapping: {refund.method}")
+    if method.is_credit:
+        raise AccountingError("Refunds cannot be posted to a customer account.")
+    account = _tender_account(method, mapping)
+    lines = []
+    if net:
+        lines.append((mapping["refund"], net, ZERO, f"Refund {refund.refund_number}"))
+    if tax:
+        lines.append((mapping["vat"], tax, ZERO, f"VAT reversal {refund.refund_number}"))
+    lines.append((account, ZERO, total, f"{method.label} refund"))
+    return post_entry(
+        entry_number=journal_number("POSR", refund.refund_number),
         entry_date=timezone.localtime(refund.created_at).date(),
         description=f"POS refund {refund.refund_number} · {refund.sale.sale_number}",
         reference=refund.refund_number,
         lines=lines,
         user_id=user_id,
     )
-
-
-def method_lookup(code: str) -> PosPaymentMethod | None:
-    return PosPaymentMethod.objects.filter(code=code).first()
 
 
 def mapping_context() -> dict:
@@ -294,13 +238,37 @@ def mapping_context() -> dict:
 
 
 def validate_mapping(mapping: dict[str, str]) -> list[str]:
-    codes = {value for value in mapping.values() if value}
-    known = set(
+    """Return missing/inactive general accounts and invalid enabled tender maps."""
+    codes = {str(value or "").strip() for value in mapping.values()}
+    methods = list(PosPaymentMethod.objects.filter(enabled=True))
+    for method in methods:
+        code = (method.account_code or "").strip()
+        if code:
+            codes.add(code)
+    codes.discard("")
+    statuses = dict(
         ChartOfAccount.objects.filter(account_code__in=codes).values_list(
-            "account_code", flat=True
+            "account_code", "status"
         )
     )
-    return sorted(codes - known)
+    active_codes = {code for code, status in statuses.items() if status == "active"}
+    errors = []
+    for code in sorted(codes - active_codes):
+        state = "inactive" if code in statuses else "missing"
+        errors.append(f"{code} ({state})")
+    for method in methods:
+        if method.is_cash or method.is_credit:
+            continue
+        code = (method.account_code or "").strip()
+        if not code:
+            errors.append(
+                f"{method.label} ({method.code}): non-cash account code required"
+            )
+        elif code not in active_codes and not any(
+            error.startswith(f"{code} (") for error in errors
+        ):
+            errors.append(f"{method.label} ({method.code}): {code} is not active")
+    return sorted(set(errors))
 
 
 __all__ = [

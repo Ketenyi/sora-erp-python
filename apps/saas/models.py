@@ -8,6 +8,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from apps.core.crypto import encrypt_secret
+
 TENANT_STATUS_CHOICES = [
     ("trial", "Trial"),
     ("active", "Active"),
@@ -486,6 +488,11 @@ class PlatformSetting(models.Model):
 
     def __str__(self):
         return self.key
+
+    def save(self, *args, **kwargs):
+        if self.value_type == "secret":
+            self.value = encrypt_secret(self.value or "")
+        super().save(*args, **kwargs)
 
     @property
     def typed_value(self):

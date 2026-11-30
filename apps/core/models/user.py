@@ -28,6 +28,7 @@ class UserManager(BaseUserManager):
     def create_superuser(self, email, password=None, **extra_fields):
         extra_fields.setdefault("role", "super_admin")
         extra_fields.setdefault("status", "active")
+        extra_fields.setdefault("is_platform_admin", True)
         return self._create_user(email, password, **extra_fields)
 
 
@@ -87,11 +88,11 @@ class User(AbstractBaseUser):
 
     @property
     def is_staff(self):
-        return self.role in ADMIN_ROLES
+        return self.is_active and self.is_platform_admin
 
     @property
     def is_superuser(self):
-        return self.role in ADMIN_ROLES
+        return self.is_active and self.is_platform_admin
 
     def has_perm(self, perm, obj=None):
         from apps.core.permissions import user_has_perm
@@ -103,9 +104,9 @@ class User(AbstractBaseUser):
         return user_has_perm(self, module, action)
 
     def has_module_perms(self, app_label):
-        from apps.core.permissions import user_module_role
+        from apps.core.permissions import get_access
 
-        return self.is_superuser or user_module_role(self, app_label) is not None
+        return self.is_superuser or get_access(self).has_module(app_label)
 
     def touch_login(self):
         self.last_login = timezone.now()

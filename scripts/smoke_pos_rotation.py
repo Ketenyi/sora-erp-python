@@ -7,8 +7,11 @@ from decimal import Decimal
 
 import django
 
+from scripts.smoke_guard import require_smoke_context, runtime_password
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
 
 from django.db import transaction
 from django.test import Client as TestClient
@@ -16,19 +19,21 @@ from django.utils import timezone
 
 from apps.core.models import (
     AuditLog,
+    ChartOfAccount,
     JournalEntry,
     JournalEntryLine,
     Product,
     User,
 )
 from apps.core.tenancy import (
-    default_tenant,
     reset_current_tenant,
     set_current_tenant,
     tenant_context,
 )
+from apps.pos.accounting import account_mapping, validate_mapping
 from apps.pos.models import (
     PosCashierPin,
+    PosPaymentMethod,
     PosRefund,
     PosSale,
     PosSession,
@@ -53,8 +58,7 @@ class Rollback(Exception):
 
 
 client = TestClient(headers={"host": "localhost"})
-assert client.login(email="admin@sora.com", password="admin123")
-tenant = default_tenant()
+assert client.login(email=email, password=password)
 failures = []
 tenant_token = set_current_tenant(tenant)
 
@@ -87,25 +91,28 @@ try:
             PosSession.objects.filter(status="open").update(
                 status="closed", closed_at=timezone.now(), closed_by=1
             )
-            admin = User.objects.get(email="admin@sora.com")
+            admin = User.objects.get(email=email)
             stamp = timezone.now().strftime("%H%M%S%f")
+            cashier_a_password = runtime_password()
+            cashier_b_password = runtime_password()
+            no_pos_password = runtime_password()
             cashier_a = User.objects.create_user(
                 email=f"rotation-a-{stamp}@sora.com",
-                password="smoke-pass-123",
+                password=cashier_a_password,
                 first_name="Amara",
                 last_name="Rotation",
                 role="sales",
             )
             cashier_b = User.objects.create_user(
                 email=f"rotation-b-{stamp}@sora.com",
-                password="smoke-pass-123",
+                password=cashier_b_password,
                 first_name="Baraka",
                 last_name="Rotation",
                 role="sales",
             )
             no_pos = User.objects.create_user(
                 email=f"rotation-x-{stamp}@sora.com",
-                password="smoke-pass-123",
+                password=no_pos_password,
                 first_name="No",
                 last_name="Permission",
                 role="employee",
@@ -116,6 +123,22 @@ try:
             barcode = water.barcode
             water_id = water.id
             stock_start = water.current_stock
+            mapping = account_mapping()
+            clearing_account = ChartOfAccount.objects.filter(
+                status="active", account_type="asset"
+            ).order_by("account_code").first()
+            if clearing_account is not None:
+                PosPaymentMethod.objects.filter(
+                    enabled=True, is_cash=False, is_credit=False, account_code=""
+                ).update(account_code=clearing_account.account_code)
+            mapping_errors = validate_mapping(mapping)
+        check(
+            "strict POS accounting mappings valid",
+            not mapping_errors,
+            "; ".join(mapping_errors),
+        )
+        if mapping_errors:
+            raise RuntimeError("Configure active POS accounting mappings before smoke testing.")
 
         pin_row = set_cashier_pin(user_id=cashier_a.id, pin="2468", actor_id=admin.id)
         check("PIN stored hashed", "2468" not in pin_row.pin_hash and len(pin_row.pin_hash) > 30)
@@ -352,6 +375,7 @@ try:
                 f"qty_{water_item_id}": "1",
                 f"restock_{water_item_id}": "on",
                 "reason": "Rotated cashier refund",
+                "idempotency_key": f"ROT-REFUND-{stamp}",
             },
         )
         check("POST refund by cashier B", response.status_code == 302, response.status_code)

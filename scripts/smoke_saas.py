@@ -11,8 +11,11 @@ from decimal import Decimal
 
 import django
 
+from scripts.smoke_guard import require_smoke_context, runtime_password
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
 
 from django.db import transaction
 from django.test import Client as TestClient
@@ -87,8 +90,8 @@ stamp = int(timezone.now().timestamp())
 public = TestClient(headers={"host": "localhost"})
 tenant_client = TestClient(headers={"host": "localhost"})
 cloud = TestClient(headers={"host": "localhost"})
-platform_admin = User.objects.get(email="admin@sora.com")
-cloud.force_login(platform_admin)
+platform_admin = User.objects.get(email=email)
+assert cloud.login(email=email, password=password)
 
 with transaction.atomic():
     # ------------------------------------------------------------------
@@ -316,6 +319,7 @@ with transaction.atomic():
     # Self-service trial signup
     # ------------------------------------------------------------------
     trial_email = f"smoke.trial.{stamp}@example.com"
+    trial_password = runtime_password()
     response = tenant_client.post(
         "/signup",
         {
@@ -324,8 +328,8 @@ with transaction.atomic():
             "last_name": "Trial",
             "email": trial_email,
             "phone": "+254700000001",
-            "password": "SmokeTrial123!",
-            "confirm_password": "SmokeTrial123!",
+            "password": trial_password,
+            "confirm_password": trial_password,
             "modules": ["SORA_PROJECTS"],
             "accept_terms": "on",
         },
@@ -741,6 +745,7 @@ with transaction.atomic():
     # Cloud tenant provisioning and module toggles
     # ------------------------------------------------------------------
     cloud_email = f"smoke.cloud.{stamp}@example.com"
+    cloud_password = runtime_password()
     response = cloud.post(
         "/cloud/tenants/new/",
         {
@@ -749,7 +754,7 @@ with transaction.atomic():
             "last_name": "Owner",
             "email": cloud_email,
             "phone": "+254700000002",
-            "password": "SmokeCloud123!",
+            "password": cloud_password,
             "plan": "",
             "modules": ["SORA_HR"],
             "trial_days": "14",
@@ -780,9 +785,8 @@ with transaction.atomic():
         contains="Smoke Cloud Client",
     )
 
-    cloud_owner = User.objects.get(email=cloud_email)
     owner_client = TestClient(headers={"host": "localhost"})
-    owner_client.force_login(cloud_owner)
+    assert owner_client.login(email=cloud_email, password=cloud_password)
     check("cloud_owner_hr_access", owner_client.get("/hr/dashboard"))
 
     hr_module = SaasModule.objects.get(code="SORA_HR")

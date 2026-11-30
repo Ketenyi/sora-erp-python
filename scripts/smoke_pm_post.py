@@ -6,8 +6,11 @@ from urllib.parse import urlparse
 
 import django
 
+from scripts.smoke_guard import require_smoke_context
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
 
 from django.db import transaction
 from django.test import Client as TestClient
@@ -30,18 +33,18 @@ from apps.core.models import (
     SlaTicket,
     User,
 )
-from apps.core.tenancy import default_tenant, set_current_tenant
+from apps.core.tenancy import set_current_tenant
 from apps.project_management import views as pm_views
 from apps.project_management.services import issue_magic_link
 
-set_current_tenant(default_tenant())
+set_current_tenant(tenant)
 
 # Never touch SMTP from a smoke run.
 pm_views.send_pm_email = lambda *args, **kwargs: (True, "")
 
 client = TestClient(headers={"host": "localhost"})
-admin = User.objects.get(pk=1)
-client.force_login(admin)
+admin = User.objects.get(email=email)
+assert client.login(email=email, password=password)
 
 today = timezone.localdate()
 results = []
@@ -65,7 +68,7 @@ def last_id(model, **filters):
 with transaction.atomic():
     project = Project.objects.get(project_code="PRJ-2026-001")
     bidding_project = Project.objects.get(project_code="PRJ-2026-003")
-    employee = User.objects.get(pk=1).employee_id or 1
+    employee = admin.employee_id or 1
     task3 = ProjectTask.objects.get(project_id=project.id, id=3)
 
     # Project and task lifecycle

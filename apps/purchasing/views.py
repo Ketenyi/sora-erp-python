@@ -5,22 +5,20 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
+from apps.accounts.services import AccountingError, billing_mapping, post_entry
 from apps.core.models import (
     BankAccount,
-    ChartOfAccount,
     GoodsReceipt,
     GoodsReceiptItem,
-    JournalEntry,
-    JournalEntryLine,
     Product,
     PurchaseOrder,
     PurchaseOrderItem,
@@ -33,7 +31,7 @@ from apps.core.models import (
     Vendor,
 )
 from apps.core.permissions import get_access, module_access_required
-from apps.core.services import next_code, to_decimal
+from apps.core.services import next_code
 from apps.core.ui import csv_response, paginate
 from apps.purchasing.forms import (
     GoodsReceiptForm,
@@ -193,63 +191,6 @@ def _products_json():
             }
         )
     return json.dumps(rows)
-
-
-def _post_journal(entry_number, entry_date, description, reference, lines, user_id):
-    """Post a balanced journal entry and update account balances.
-
-    ``lines`` is a list of ``(account_code, debit, credit, memo)`` tuples.
-    Returns None when the chart of accounts is not configured.
-    """
-    debit_total = sum((line[1] for line in lines), ZERO)
-    credit_total = sum((line[2] for line in lines), ZERO)
-    if _money(debit_total) != _money(credit_total) or debit_total <= 0:
-        return None
-    codes = {line[0] for line in lines}
-    accounts = {
-        account.account_code: account
-        for account in ChartOfAccount.objects.filter(account_code__in=codes)
-    }
-    if len(accounts) != len(codes):
-        return None
-    if JournalEntry.objects.filter(entry_number=entry_number).exists():
-        return None
-    now = timezone.now()
-    entry = JournalEntry.objects.create(
-        entry_number=entry_number,
-        entry_date=entry_date,
-        description=description,
-        reference=reference,
-        status="posted",
-        created_by=user_id,
-        created_at=now,
-        posted_at=now,
-        posted_by=user_id,
-    )
-    for account_code, debit, credit, memo in lines:
-        account = accounts[account_code]
-        if debit:
-            JournalEntryLine.objects.create(
-                journal_entry_id=entry.id,
-                account_id=account.id,
-                entry_type="debit",
-                amount=_money(debit),
-                description=memo,
-                created_at=now,
-            )
-            account.current_balance = (account.current_balance or ZERO) + _money(debit)
-        if credit:
-            JournalEntryLine.objects.create(
-                journal_entry_id=entry.id,
-                account_id=account.id,
-                entry_type="credit",
-                amount=_money(credit),
-                description=memo,
-                created_at=now,
-            )
-            account.current_balance = (account.current_balance or ZERO) - _money(credit)
-        account.save(update_fields=["current_balance"])
-    return entry
 
 
 # ---------------------------------------------------------------------------
@@ -684,6 +625,91 @@ def _eligible_pos():
     ).order_by("-created_at")
 
 
+def _receipt_quantity(values, index, label, errors):
+    raw = values[index] if index < len(values) else "0"
+    try:
+        value = Decimal(str(raw).replace(",", "").strip() or "0")
+    except (InvalidOperation, TypeError, ValueError):
+        errors.append(f"{label}: enter a valid quantity.")
+        return ZERO
+    if not value.is_finite() or value < 0:
+        errors.append(f"{label}: quantities must be finite and cannot be negative.")
+        return ZERO
+    return value
+
+
+def _aggregate_receipt_rows(request, po_items):
+    """Combine repeated posted item IDs before checking locked balances."""
+    item_map = {item.id: item for item in po_items}
+    aggregated = {}
+    errors = []
+    ids = request.POST.getlist("po_item_id")
+    received_values = request.POST.getlist("quantity_received")
+    accepted_values = request.POST.getlist("quantity_accepted")
+    rejected_values = request.POST.getlist("quantity_rejected")
+    reasons = request.POST.getlist("rejection_reason")
+    for index, raw_item_id in enumerate(ids):
+        try:
+            item_id = int(raw_item_id)
+        except (TypeError, ValueError):
+            errors.append("One of the receipt lines refers to an invalid item.")
+            continue
+        item = item_map.get(item_id)
+        if item is None:
+            errors.append(f"Item #{item_id} does not belong to this purchase order.")
+            continue
+        label = item.product_name or f"item #{item.id}"
+        row = aggregated.setdefault(
+            item.id,
+            {"received": ZERO, "accepted": ZERO, "rejected": ZERO, "reasons": []},
+        )
+        row["received"] += _receipt_quantity(
+            received_values, index, f"{label} received", errors
+        )
+        row["accepted"] += _receipt_quantity(
+            accepted_values, index, f"{label} accepted", errors
+        )
+        row["rejected"] += _receipt_quantity(
+            rejected_values, index, f"{label} rejected", errors
+        )
+        reason = (reasons[index] if index < len(reasons) else "").strip()
+        if reason and reason not in row["reasons"]:
+            row["reasons"].append(reason)
+
+    rows = []
+    for item in po_items:
+        values = aggregated.get(item.id)
+        if values is None:
+            continue
+        label = item.product_name or f"item #{item.id}"
+        received = values["received"]
+        accepted = values["accepted"]
+        rejected = values["rejected"]
+        if accepted + rejected != received:
+            errors.append(f"{label}: accepted plus rejected must equal received.")
+        remaining = max(
+            (item.quantity or ZERO) - (item.received_quantity or ZERO), ZERO
+        )
+        if received > remaining:
+            errors.append(
+                f"{label}: received {received} exceeds remaining {remaining}."
+            )
+        if received <= 0:
+            continue
+        rows.append(
+            {
+                "item": item,
+                "received": received,
+                "accepted": accepted,
+                "rejected": rejected,
+                "reason": "; ".join(values["reasons"]),
+            }
+        )
+    if not rows and not errors:
+        errors.append("Enter received quantities for at least one item.")
+    return rows, errors
+
+
 @login_required
 @module_access_required("purchasing")
 def goods_receipt_create(request):
@@ -695,9 +721,16 @@ def goods_receipt_create(request):
     po_id = request.POST.get("purchase_order_id") or request.GET.get("po_id") or ""
     po = None
     if po_id:
-        po = eligible.filter(pk=po_id).first()
+        # POSTs may retry a receipt after the order became fully received.
+        po = (
+            PurchaseOrder.objects.filter(pk=po_id).first()
+            if request.method == "POST"
+            else eligible.filter(pk=po_id).first()
+        )
     form = GoodsReceiptForm(request.POST or None)
-    vendor_map = _vendor_names({row.vendor_id for row in eligible})
+    vendor_map = _vendor_names(
+        {row.vendor_id for row in eligible} | ({po.vendor_id} if po else set())
+    )
     for row in eligible:
         row.vendor_name = vendor_map.get(row.vendor_id, "")
     if po:
@@ -713,157 +746,195 @@ def goods_receipt_create(request):
             PurchaseOrderItem.objects.filter(purchase_order_id=po.id).order_by("id")
         )
         for item in po_items:
-            remaining = max(
+            item.remaining = max(
                 (item.quantity or ZERO) - (item.received_quantity or ZERO), ZERO
             )
-            item.remaining = remaining
 
     if request.method == "POST":
+        grn = None
+        retry = False
+        errors = []
         if not po:
-            messages.error(request, "Select a confirmed purchase order to receive against.")
+            errors.append("Select a confirmed purchase order to receive against.")
         elif form.is_valid():
-            ids = request.POST.getlist("po_item_id")
-            received_values = request.POST.getlist("quantity_received")
-            accepted_values = request.POST.getlist("quantity_accepted")
-            rejected_values = request.POST.getlist("quantity_rejected")
-            reasons = request.POST.getlist("rejection_reason")
-            item_map = {str(item.id): item for item in po_items}
-            rows = []
-            errors = []
-            for index, item_id in enumerate(ids):
-                item = item_map.get(str(item_id))
-                if not item:
-                    continue
-                received = to_decimal(
-                    received_values[index] if index < len(received_values) else "0"
-                )
-                if received <= 0:
-                    continue
-                accepted = to_decimal(
-                    accepted_values[index] if index < len(accepted_values) else "0"
-                )
-                rejected = to_decimal(
-                    rejected_values[index] if index < len(rejected_values) else "0"
-                )
-                remaining = max(
-                    (item.quantity or ZERO) - (item.received_quantity or ZERO), ZERO
-                )
-                label = item.product_name or f"item #{item.id}"
-                if accepted < 0 or rejected < 0:
-                    errors.append(f"{label}: quantities cannot be negative.")
-                if accepted + rejected != received:
-                    errors.append(
-                        f"{label}: accepted plus rejected must equal received."
-                    )
-                if received > remaining:
-                    errors.append(
-                        f"{label}: received {received} exceeds remaining {remaining}."
-                    )
-                rows.append(
-                    {
-                        "item": item,
-                        "received": received,
-                        "accepted": accepted,
-                        "rejected": rejected,
-                        "reason": reasons[index] if index < len(reasons) else "",
-                    }
-                )
-            if not rows and not errors:
-                errors.append("Enter received quantities for at least one item.")
-            if errors:
-                for error in errors:
-                    messages.error(request, error)
-            else:
+            idempotency_key = form.cleaned_data["idempotency_key"]
+            try:
                 with transaction.atomic():
-                    now = timezone.now()
-                    grn = GoodsReceipt.objects.create(
-                        grn_number=next_code(
-                            f"GRN-{timezone.localdate().year}",
-                            "goods_receipts",
-                            "grn_number",
-                            width=5,
-                        ),
-                        purchase_order_id=po.id,
-                        vendor_id=po.vendor_id,
-                        receipt_date=form.cleaned_data["receipt_date"],
-                        invoice_number=form.cleaned_data.get("invoice_number") or "",
-                        delivery_note=form.cleaned_data.get("delivery_note") or "",
-                        status="confirmed",
-                        notes=form.cleaned_data.get("notes") or "",
-                        received_by=request.user.id,
-                        created_at=now,
-                        confirmed_at=now,
+                    existing = (
+                        GoodsReceipt.objects.select_for_update()
+                        .filter(idempotency_key=idempotency_key)
+                        .first()
                     )
-                    for row in rows:
-                        item = row["item"]
-                        GoodsReceiptItem.objects.create(
-                            goods_receipt_id=grn.id,
-                            purchase_order_item_id=item.id,
-                            product_id=item.product_id,
-                            quantity_received=row["received"],
-                            quantity_accepted=row["accepted"],
-                            quantity_rejected=row["rejected"],
-                            rejection_reason=row["reason"],
-                            created_at=now,
+                    if existing is not None and existing.purchase_order_id != po.id:
+                        errors.append(
+                            "This idempotency key was already used for another purchase order."
                         )
-                        item.received_quantity = (item.received_quantity or ZERO) + row[
-                            "accepted"
-                        ]
-                        item.save(update_fields=["received_quantity"])
-                        if item.product_id and row["accepted"] > 0:
-                            product = Product.objects.select_for_update().filter(
-                                pk=item.product_id
-                            ).first()
-                            if product:
-                                before = product.current_stock or ZERO
-                                after = before + row["accepted"]
-                                product.current_stock = after
-                                product.stock = int(after)
-                                product.updated_by = request.user.id
-                                product.save()
-                                StockMovement.objects.create(
-                                    product_id=product.id,
-                                    movement_type="purchase",
-                                    quantity=row["accepted"],
-                                    quantity_before=before,
-                                    quantity_after=after,
-                                    reference_type="goods_receipt",
-                                    reference_id=grn.id,
-                                    reference_number=grn.grn_number,
-                                    unit_price=item.unit_price,
-                                    total_value=_money(row["accepted"] * item.unit_price),
-                                    notes=f"Received on {grn.grn_number}",
-                                    created_by=request.user.id,
-                                    created_at=now,
+                    elif existing is not None:
+                        grn = existing
+                        retry = True
+                    else:
+                        locked_po = (
+                            PurchaseOrder.objects.select_for_update()
+                            .filter(
+                                pk=po.id,
+                                status__in=["confirmed", "partially_received"],
+                            )
+                            .first()
+                        )
+                        # Waiting for the PO lock may have allowed a concurrent
+                        # request with this key to commit, including a receipt
+                        # that moved the PO to fully_received.
+                        existing = (
+                            GoodsReceipt.objects.select_for_update()
+                            .filter(idempotency_key=idempotency_key)
+                            .first()
+                        )
+                        if existing is not None and existing.purchase_order_id != po.id:
+                            errors.append(
+                                "This idempotency key was already used for another purchase order."
+                            )
+                        elif existing is not None:
+                            grn = existing
+                            retry = True
+                        elif locked_po is None:
+                            errors.append(
+                                "This purchase order is no longer eligible for receiving."
+                            )
+                        else:
+                            po = locked_po
+                            po_items = list(
+                                PurchaseOrderItem.objects.select_for_update()
+                                .filter(purchase_order_id=po.id)
+                                .order_by("id")
+                            )
+                            rows, row_errors = _aggregate_receipt_rows(request, po_items)
+                            errors.extend(row_errors)
+                            if not errors:
+                                product_ids = sorted(
+                                    {
+                                        row["item"].product_id
+                                        for row in rows
+                                        if row["item"].product_id
+                                        and row["accepted"] > 0
+                                    }
                                 )
-                    ordered = sum(
-                        (
-                            value
-                            for value in PurchaseOrderItem.objects.filter(
-                                purchase_order_id=po.id
-                            ).values_list("quantity", flat=True)
-                        ),
-                        ZERO,
+                                products = {
+                                    product.id: product
+                                    for product in Product.objects.select_for_update()
+                                    .filter(id__in=product_ids)
+                                    .order_by("id")
+                                }
+                                now = timezone.now()
+                                grn = GoodsReceipt.objects.create(
+                                    grn_number=next_code(
+                                        f"GRN-{timezone.localdate().year}",
+                                        "goods_receipts",
+                                        "grn_number",
+                                        width=5,
+                                    ),
+                                    purchase_order_id=po.id,
+                                    vendor_id=po.vendor_id,
+                                    receipt_date=form.cleaned_data["receipt_date"],
+                                    invoice_number=form.cleaned_data.get("invoice_number") or "",
+                                    delivery_note=form.cleaned_data.get("delivery_note") or "",
+                                    idempotency_key=idempotency_key,
+                                    status="confirmed",
+                                    notes=form.cleaned_data.get("notes") or "",
+                                    received_by=request.user.id,
+                                    created_at=now,
+                                    confirmed_at=now,
+                                )
+                                for row in rows:
+                                    item = row["item"]
+                                    GoodsReceiptItem.objects.create(
+                                        goods_receipt_id=grn.id,
+                                        purchase_order_item_id=item.id,
+                                        product_id=item.product_id,
+                                        quantity_received=row["received"],
+                                        quantity_accepted=row["accepted"],
+                                        quantity_rejected=row["rejected"],
+                                        rejection_reason=row["reason"],
+                                        created_at=now,
+                                    )
+                                    item.received_quantity = (
+                                        item.received_quantity or ZERO
+                                    ) + row["accepted"]
+                                    item.save(update_fields=["received_quantity"])
+                                    product = products.get(item.product_id)
+                                    if product and row["accepted"] > 0:
+                                        before = product.current_stock or ZERO
+                                        after = before + row["accepted"]
+                                        product.current_stock = after
+                                        product.stock = int(after)
+                                        product.updated_by = request.user.id
+                                        product.save(
+                                            update_fields=[
+                                                "current_stock",
+                                                "stock",
+                                                "updated_by",
+                                                "updated_at",
+                                            ]
+                                        )
+                                        StockMovement.objects.create(
+                                            product_id=product.id,
+                                            movement_type="purchase",
+                                            quantity=row["accepted"],
+                                            quantity_before=before,
+                                            quantity_after=after,
+                                            reference_type="goods_receipt",
+                                            reference_id=grn.id,
+                                            reference_number=grn.grn_number,
+                                            unit_price=item.unit_price,
+                                            total_value=_money(
+                                                row["accepted"] * item.unit_price
+                                            ),
+                                            notes=f"Received on {grn.grn_number}",
+                                            created_by=request.user.id,
+                                            created_at=now,
+                                        )
+                                ordered = sum(
+                                    (item.quantity or ZERO for item in po_items), ZERO
+                                )
+                                received = sum(
+                                    (item.received_quantity or ZERO for item in po_items),
+                                    ZERO,
+                                )
+                                if received >= ordered:
+                                    po.status = "fully_received"
+                                elif received > 0:
+                                    po.status = "partially_received"
+                                po.updated_at = now
+                                po.save(update_fields=["status", "updated_at"])
+            except IntegrityError:
+                # A simultaneous first request can pass the initial lookup and
+                # then lose the unique-key insert race. Roll back all of its
+                # stock changes before returning the committed receipt.
+                with transaction.atomic():
+                    existing = (
+                        GoodsReceipt.objects.select_for_update()
+                        .filter(idempotency_key=idempotency_key)
+                        .first()
                     )
-                    received = sum(
-                        (
-                            value
-                            for value in PurchaseOrderItem.objects.filter(
-                                purchase_order_id=po.id
-                            ).values_list("received_quantity", flat=True)
-                        ),
-                        ZERO,
-                    )
-                    if received >= ordered:
-                        po.status = "fully_received"
-                    elif received > 0:
-                        po.status = "partially_received"
-                    po.updated_at = now
-                    po.save(update_fields=["status", "updated_at"])
-                messages.success(request, f"Goods receipt {grn.grn_number} recorded.")
+                    if existing is not None and existing.purchase_order_id != po.id:
+                        errors.append(
+                            "This idempotency key was already used for another purchase order."
+                        )
+                    elif existing is not None:
+                        grn = existing
+                        retry = True
+                    else:
+                        raise
+            if grn is not None:
+                messages.success(
+                    request,
+                    f"Goods receipt {grn.grn_number} "
+                    + ("was already recorded." if retry else "recorded."),
+                )
                 return redirect(f"/purchasing/goods-receipts/view/{grn.id}")
         else:
-            messages.error(request, "Please correct the errors below.")
+            errors.append("Please correct the errors below.")
+        for error in errors:
+            messages.error(request, error)
 
     return render(
         request,
@@ -1054,63 +1125,75 @@ def supplier_bill_create(request):
                         "bill_number",
                         width=5,
                     )
-                with transaction.atomic():
-                    now = timezone.now()
-                    bill = SupplierBill.objects.create(
-                        bill_number=bill_number,
-                        vendor_id=bill_vendor.id,
-                        purchase_order_id=linked_po.id if linked_po else None,
-                        goods_receipt_id=linked_grn.id if linked_grn else None,
-                        bill_date=form.cleaned_data["bill_date"],
-                        due_date=form.cleaned_data["due_date"],
-                        reference=form.cleaned_data.get("reference") or "",
-                        subtotal=subtotal,
-                        tax_amount=tax,
-                        total_amount=total,
-                        paid_amount=ZERO,
-                        status="received",
-                        notes=form.cleaned_data.get("notes") or "",
-                        created_by=request.user.id,
-                        created_at=now,
-                    )
-                    SupplierBillItem.objects.bulk_create(
-                        [
-                            SupplierBillItem(
-                                supplier_bill_id=bill.id,
-                                purchase_order_item_id=None,
-                                product_id=item["product_id"],
-                                description=item["description"],
-                                quantity=item["quantity"],
-                                unit_price=item["unit_price"],
-                                discount=item["discount"],
-                                tax_rate=item["tax_rate"],
-                                tax_amount=item["tax_amount"],
-                                total=item["total"],
-                                created_at=now,
-                            )
-                            for item in items
-                        ]
-                    )
-                    journal_lines = [
-                        ("5000", subtotal, ZERO, f"Supplier bill {bill_number}")
-                    ]
-                    if tax > 0:
-                        journal_lines.append(
-                            ("2100", tax, ZERO, f"VAT on bill {bill_number}")
+                posting_error = None
+                try:
+                    with transaction.atomic():
+                        now = timezone.now()
+                        bill = SupplierBill.objects.create(
+                            bill_number=bill_number,
+                            vendor_id=bill_vendor.id,
+                            purchase_order_id=linked_po.id if linked_po else None,
+                            goods_receipt_id=linked_grn.id if linked_grn else None,
+                            bill_date=form.cleaned_data["bill_date"],
+                            due_date=form.cleaned_data["due_date"],
+                            reference=form.cleaned_data.get("reference") or "",
+                            subtotal=subtotal,
+                            tax_amount=tax,
+                            total_amount=total,
+                            paid_amount=ZERO,
+                            status="received",
+                            notes=form.cleaned_data.get("notes") or "",
+                            created_by=request.user.id,
+                            created_at=now,
                         )
-                    journal_lines.append(
-                        ("2000", ZERO, total, f"Supplier bill {bill_number}")
+                        SupplierBillItem.objects.bulk_create(
+                            [
+                                SupplierBillItem(
+                                    supplier_bill_id=bill.id,
+                                    purchase_order_item_id=None,
+                                    product_id=item["product_id"],
+                                    description=item["description"],
+                                    quantity=item["quantity"],
+                                    unit_price=item["unit_price"],
+                                    discount=item["discount"],
+                                    tax_rate=item["tax_rate"],
+                                    tax_amount=item["tax_amount"],
+                                    total=item["total"],
+                                    created_at=now,
+                                )
+                                for item in items
+                            ]
+                        )
+                        journal_lines = [
+                            ("5000", subtotal, ZERO, f"Supplier bill {bill_number}")
+                        ]
+                        if tax > 0:
+                            journal_lines.append(
+                                ("2100", tax, ZERO, f"VAT on bill {bill_number}")
+                            )
+                        journal_lines.append(
+                            ("2000", ZERO, total, f"Supplier bill {bill_number}")
+                        )
+                        post_entry(
+                            entry_number=f"AP-{bill_number}",
+                            entry_date=bill.bill_date,
+                            description=f"Supplier Bill: {bill_number}",
+                            reference=bill_number,
+                            lines=journal_lines,
+                            user_id=request.user.id,
+                        )
+                except AccountingError as exc:
+                    posting_error = str(exc)
+                if posting_error:
+                    messages.error(
+                        request,
+                        f"Supplier bill was not recorded: {posting_error}",
                     )
-                    _post_journal(
-                        f"AP-{bill_number}",
-                        bill.bill_date,
-                        f"Supplier Bill: {bill_number}",
-                        bill_number,
-                        journal_lines,
-                        request.user.id,
+                else:
+                    messages.success(
+                        request, f"Supplier bill {bill.bill_number} recorded."
                     )
-                messages.success(request, f"Supplier bill {bill.bill_number} recorded.")
-                return redirect(f"/purchasing/supplier-bills/view/{bill.id}")
+                    return redirect(f"/purchasing/supplier-bills/view/{bill.id}")
         messages.error(request, "Please correct the errors below.")
     else:
         form = SupplierBillForm(initial={"vendor": initial_vendor} if initial_vendor else None)
@@ -1176,14 +1259,19 @@ def supplier_bill_approve(request, pk):
     bill = get_object_or_404(SupplierBill, pk=pk)
     if request.method != "POST":
         return redirect(f"/purchasing/supplier-bills/view/{bill.id}")
-    if bill.status != "received":
+    approved = False
+    with transaction.atomic():
+        bill = SupplierBill.objects.select_for_update().get(pk=bill.pk)
+        if bill.status == "received":
+            bill.status = "approved"
+            bill.approved_by = request.user.id
+            bill.approved_at = timezone.now()
+            bill.save(update_fields=["status", "approved_by", "approved_at"])
+            approved = True
+    if approved:
+        messages.success(request, f"Supplier bill {bill.bill_number} approved.")
+    else:
         messages.error(request, "Only received bills can be approved.")
-        return redirect(f"/purchasing/supplier-bills/view/{bill.id}")
-    bill.status = "approved"
-    bill.approved_by = request.user.id
-    bill.approved_at = timezone.now()
-    bill.save(update_fields=["status", "approved_by", "approved_at"])
-    messages.success(request, f"Supplier bill {bill.bill_number} approved.")
     return redirect(f"/purchasing/supplier-bills/view/{bill.id}")
 
 
@@ -1233,6 +1321,28 @@ def supplier_payments(request):
     )
 
 
+def _posted_payment_identity(post):
+    try:
+        vendor_id = int(post.get("vendor") or 0)
+        raw_bill_id = (post.get("supplier_bill") or "").strip()
+        bill_id = int(raw_bill_id) if raw_bill_id else None
+        amount = Decimal(str(post.get("amount") or "0").replace(",", "").strip())
+        if vendor_id <= 0 or not amount.is_finite():
+            return None
+        normalized_amount = _money(amount)
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    return vendor_id, bill_id, normalized_amount
+
+
+def _payment_identity_matches(payment, identity):
+    return identity is not None and (
+        payment.vendor_id,
+        payment.supplier_bill_id,
+        _money(payment.amount),
+    ) == identity
+
+
 @login_required
 @module_access_required("purchasing")
 def supplier_payment_create(request):
@@ -1250,60 +1360,197 @@ def supplier_payment_create(request):
     )
     if request.method == "POST":
         form = SupplierPaymentForm(request.POST)
-        formset = None
-        if form.is_valid():
+        payment = None
+        retry = False
+        errors = []
+        key = (request.POST.get("idempotency_key") or "").strip()
+        identity = _posted_payment_identity(request.POST)
+
+        # Check retries before form validation: the bill may now be fully paid
+        # and therefore absent from the form's open-bill choices.
+        if key:
+            with transaction.atomic():
+                existing = (
+                    SupplierPayment.objects.select_for_update()
+                    .filter(idempotency_key=key)
+                    .first()
+                )
+                if existing is not None:
+                    if _payment_identity_matches(existing, identity):
+                        payment = existing
+                        retry = True
+                    else:
+                        errors.append(
+                            "This idempotency key was already used for a different "
+                            "supplier, bill, or amount."
+                        )
+
+        if payment is None and not errors and form.is_valid():
             bill = form.cleaned_data.get("supplier_bill")
+            selected_bill_id = bill.pk if bill else None
             vendor = form.cleaned_data["vendor"]
             amount = form.cleaned_data["amount"]
-            with transaction.atomic():
-                now = timezone.now()
-                payment = SupplierPayment.objects.create(
-                    payment_number=next_code(
-                        f"SP-{timezone.localdate().year}",
-                        "supplier_payments",
-                        "payment_number",
-                        width=5,
-                    ),
-                    vendor_id=vendor.id,
-                    supplier_bill_id=bill.id if bill else None,
-                    payment_date=form.cleaned_data["payment_date"],
-                    amount=amount,
-                    payment_method=form.cleaned_data["payment_method"],
-                    bank_account_id=form.cleaned_data["bank_account"].id
-                    if form.cleaned_data.get("bank_account")
-                    else None,
-                    reference=form.cleaned_data.get("reference") or "",
-                    notes=form.cleaned_data.get("notes") or "",
-                    created_by=request.user.id,
-                    created_at=now,
-                )
-                if bill:
-                    paid = (bill.paid_amount or ZERO) + amount
-                    bill.paid_amount = paid
-                    if paid >= (bill.total_amount or ZERO):
-                        bill.status = "paid"
-                        bill.paid_at = now
-                    else:
-                        bill.status = "partially_paid"
-                    bill.save(
-                        update_fields=["paid_amount", "status", "paid_at"]
+            try:
+                with transaction.atomic():
+                    # Recheck after waiting for the transaction/lock so a
+                    # concurrent retry cannot allocate a second payment.
+                    existing = (
+                        SupplierPayment.objects.select_for_update()
+                        .filter(idempotency_key=form.cleaned_data["idempotency_key"])
+                        .first()
                     )
-                _post_journal(
-                    f"PMT-{payment.payment_number}",
-                    payment.payment_date,
-                    f"Supplier Payment: {payment.payment_number}",
-                    bill.bill_number if bill else "",
-                    [
-                        ("2000", amount, ZERO, f"Payment {payment.payment_number}"),
-                        ("1000", ZERO, amount, f"Payment {payment.payment_number}"),
-                    ],
-                    request.user.id,
+                    if existing is not None:
+                        if _payment_identity_matches(
+                            existing, (vendor.id, selected_bill_id, _money(amount))
+                        ):
+                            payment = existing
+                            retry = True
+                        else:
+                            errors.append(
+                                "This idempotency key was already used for a different "
+                                "supplier, bill, or amount."
+                            )
+                    else:
+                        if bill is not None:
+                            bill = (
+                                SupplierBill.objects.select_for_update()
+                                .filter(pk=bill.pk)
+                                .first()
+                            )
+                            # A concurrent same-key payment may have committed
+                            # while this request waited for the bill row lock.
+                            existing = (
+                                SupplierPayment.objects.select_for_update()
+                                .filter(
+                                    idempotency_key=form.cleaned_data["idempotency_key"]
+                                )
+                                .first()
+                            )
+                            if existing is not None:
+                                if _payment_identity_matches(
+                                    existing,
+                                    (vendor.id, selected_bill_id, _money(amount)),
+                                ):
+                                    payment = existing
+                                    retry = True
+                                else:
+                                    errors.append(
+                                        "This idempotency key was already used for a different "
+                                        "supplier, bill, or amount."
+                                    )
+                            elif bill is None or bill.vendor_id != vendor.id:
+                                errors.append(
+                                    "The selected bill is unavailable or belongs to "
+                                    "a different supplier."
+                                )
+                            elif bill.status not in {"approved", "partially_paid"}:
+                                errors.append(
+                                    "The selected bill is not approved or partially paid."
+                                )
+                            else:
+                                balance = _money(
+                                    (bill.total_amount or ZERO) - (bill.paid_amount or ZERO)
+                                )
+                                if balance <= 0 or amount > balance:
+                                    errors.append(
+                                        "Amount cannot exceed the current bill balance "
+                                        f"of {balance:,.2f}."
+                                    )
+                        if not errors and payment is None:
+                            now = timezone.now()
+                            payment = SupplierPayment.objects.create(
+                                payment_number=next_code(
+                                    f"SP-{timezone.localdate().year}",
+                                    "supplier_payments",
+                                    "payment_number",
+                                    width=5,
+                                ),
+                                vendor_id=vendor.id,
+                                supplier_bill_id=bill.id if bill else None,
+                                payment_date=form.cleaned_data["payment_date"],
+                                amount=amount,
+                                payment_method=form.cleaned_data["payment_method"],
+                                bank_account_id=form.cleaned_data["bank_account"].id
+                                if form.cleaned_data.get("bank_account")
+                                else None,
+                                reference=form.cleaned_data.get("reference") or "",
+                                idempotency_key=form.cleaned_data["idempotency_key"],
+                                notes=form.cleaned_data.get("notes") or "",
+                                created_by=request.user.id,
+                                created_at=now,
+                            )
+                            if bill is not None:
+                                paid = (bill.paid_amount or ZERO) + amount
+                                bill.paid_amount = paid
+                                if paid >= (bill.total_amount or ZERO):
+                                    bill.status = "paid"
+                                    bill.paid_at = now
+                                else:
+                                    bill.status = "partially_paid"
+                                bill.save(
+                                    update_fields=["paid_amount", "status", "paid_at"]
+                                )
+                            mapping = billing_mapping()
+                            tender = (
+                                mapping["cash"]
+                                if payment.payment_method == "cash"
+                                else mapping["bank"]
+                            )
+                            post_entry(
+                                entry_number=f"PMT-{payment.payment_number}",
+                                entry_date=payment.payment_date,
+                                description=f"Supplier Payment: {payment.payment_number}",
+                                reference=bill.bill_number if bill else "",
+                                lines=[
+                                    (
+                                        "2000",
+                                        amount,
+                                        ZERO,
+                                        f"Payment {payment.payment_number}",
+                                    ),
+                                    (
+                                        tender,
+                                        ZERO,
+                                        amount,
+                                        f"Payment {payment.payment_number}",
+                                    ),
+                                ],
+                                user_id=request.user.id,
+                            )
+            except AccountingError as exc:
+                errors.append(f"Supplier payment was not recorded: {exc}")
+                payment = None
+            except IntegrityError:
+                existing = (
+                    SupplierPayment.objects.filter(
+                        idempotency_key=form.cleaned_data["idempotency_key"]
+                    )
+                    .first()
                 )
+                if existing is not None and _payment_identity_matches(
+                    existing, (vendor.id, selected_bill_id, _money(amount))
+                ):
+                    payment = existing
+                    retry = True
+                elif existing is not None:
+                    errors.append(
+                        "This idempotency key was already used for a different "
+                        "supplier, bill, or amount."
+                    )
+                else:
+                    raise
+        elif payment is None and not errors:
+            errors.append("Please correct the errors below.")
+
+        if payment is not None:
             messages.success(
-                request, f"Supplier payment {payment.payment_number} recorded."
+                request,
+                f"Supplier payment {payment.payment_number} "
+                + ("was already recorded." if retry else "recorded."),
             )
             return redirect(f"/purchasing/supplier-payments/view/{payment.id}")
-        messages.error(request, "Please correct the errors below.")
+        for error in errors:
+            messages.error(request, error)
     else:
         form = SupplierPaymentForm(
             initial={"supplier_bill": bill.id, "vendor": bill.vendor_id}

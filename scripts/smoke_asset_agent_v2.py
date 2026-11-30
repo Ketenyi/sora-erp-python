@@ -19,8 +19,11 @@ from pathlib import Path
 
 import django
 
+from scripts.smoke_guard import require_smoke_context
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
 
 from django.core.cache import cache
 from django.db import transaction
@@ -37,7 +40,7 @@ from apps.assets.models import (
     AssetInventorySnapshot,
     AssetSoftware,
 )
-from apps.core.tenancy import default_tenant, tenant_context
+from apps.core.tenancy import tenant_context
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -61,8 +64,7 @@ class Rollback(Exception):
 client = TestClient(headers={"host": "localhost"})
 guest = TestClient(headers={"host": "localhost"})
 cache.clear()
-assert client.login(email="admin@sora.com", password="admin123")
-tenant = default_tenant()
+assert client.login(email=email, password=password)
 admin_id = int(client.session["_auth_user_id"])
 failures = []
 ip_seq = [0]

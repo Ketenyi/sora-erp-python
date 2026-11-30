@@ -45,7 +45,7 @@ def _truthy(value) -> bool:
 
 
 def _config() -> dict:
-    return platform_settings()
+    return platform_settings(reveal_secrets=True)
 
 
 def _stripe_missing(config: dict) -> list[str]:

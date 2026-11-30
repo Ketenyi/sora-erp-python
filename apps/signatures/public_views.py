@@ -38,7 +38,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from apps.core.crypto import decrypt_secret
+from apps.core.crypto import decrypt_secret, encrypt_secret
 from apps.core.models import Department
 from apps.core.security import client_ip
 from apps.core.services import get_company_settings
@@ -608,18 +608,19 @@ def apple_register(request, device_id, pass_type_id, serial):
         push_token = str(payload.get("pushToken") or "").strip()[:255] if isinstance(payload, dict) else ""
         if not push_token:
             return HttpResponse(status=400)
+        encrypted_token = encrypt_secret(push_token)
         device_id = (device_id or "").strip()[:255]
         if not device_id:
             return HttpResponse(status=400)
         _, created = WalletDeviceRegistration.objects.get_or_create(
             pass_record=pass_record,
             device_library_identifier=device_id,
-            defaults={"push_token": push_token},
+            defaults={"push_token": encrypted_token},
         )
         if not created:
             WalletDeviceRegistration.objects.filter(
                 pass_record=pass_record, device_library_identifier=device_id
-            ).update(push_token=push_token, updated_at=timezone.now())
+            ).update(push_token=encrypted_token, updated_at=timezone.now())
         response = HttpResponse(status=201 if created else 200)
         response["Cache-Control"] = "no-store"
         return response

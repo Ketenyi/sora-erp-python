@@ -17,8 +17,14 @@ from apps.assets.models import (
     AssetMaintenance,
 )
 from apps.assets.services import post_depreciation
-from apps.core.models import Employee, User
-from apps.core.tenancy import default_tenant, tenant_context
+from apps.core.management.helpers import (
+    active_workspace_admin,
+    add_tenant_argument,
+    require_demo_workspace,
+    resolve_tenant,
+)
+from apps.core.models import Employee
+from apps.core.tenancy import tenant_context
 from apps.saas.models import SaasModule, TenantModule
 
 CATEGORIES = [
@@ -144,25 +150,30 @@ ASSETS = [
 class Command(BaseCommand):
     help = "Create demo asset categories, assets, custody and depreciation entries."
 
+    def add_arguments(self, parser):
+        add_tenant_argument(parser)
+
     def handle(self, *args, **options):
-        tenant = default_tenant()
-        if tenant is None:
-            raise CommandError("No workspace exists. Apply migrations before seeding.")
+        tenant = resolve_tenant(options["tenant"])
+        require_demo_workspace(tenant)
         module = SaasModule.objects.filter(code="SORA_ASSET_MANAGEMENT").first()
-        if module is not None and not module.is_available:
-            module.is_available = True
-            module.save(update_fields=["is_available"])
-        if module is not None:
-            TenantModule.objects.get_or_create(
-                tenant=tenant,
-                module=module,
-                defaults={"is_enabled": True, "source": "manual", "note": "Demo showcase"},
-            )
+        if module is None:
+            raise CommandError("The SORA_ASSET_MANAGEMENT catalogue entry is missing.")
+        if not module.is_available:
+            raise CommandError("The SORA_ASSET_MANAGEMENT catalogue entry is unavailable.")
+        admin = active_workspace_admin(tenant)
+        if admin is None:
+            raise CommandError("The selected workspace has no active owner or admin.")
+        TenantModule.objects.get_or_create(
+            tenant=tenant,
+            module=module,
+            defaults={"is_enabled": True, "source": "manual", "note": "Demo showcase"},
+        )
         with tenant_context(tenant):
             with transaction.atomic():
-                self._seed()
+                self._seed(admin)
 
-    def _seed(self):
+    def _seed(self, admin):
         categories = {}
         for code, name, life, rate, description in CATEGORIES:
             category, _created = AssetCategory.objects.get_or_create(
@@ -214,8 +225,7 @@ class Command(BaseCommand):
                 asset.status = "in_use"
                 asset.save(update_fields=["assigned_to", "assigned_at", "status", "updated_at"])
 
-        admin = User.objects.filter(email="admin@sora.com").first()
-        admin_id = admin.id if admin else None
+        admin_id = admin.id
         if not AssetMaintenance.objects.exists():
             generator = assets.get("AST-0003")
             vehicle = assets.get("AST-0002")

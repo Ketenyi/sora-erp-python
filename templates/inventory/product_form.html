@@ -97,17 +97,16 @@
             {% if is_edit %}
             <p class="info" style="margin-bottom: 16px;">
                 Current stock is <strong>{{ product.current_stock|floatformat:2 }} {{ product.unit }}</strong>.
-                Use stock adjustments or receiving to change stock so the movement history stays complete.
+                Use <a href="/inventory/stock-adjustments/create">Stock Adjustments</a> or receiving to change stock so the movement history stays complete.
             </p>
             {% endif %}
             <div class="form-grid">
-                {% if not is_edit %}
                 <div class="form-group">
-                    <label for="{{ form.current_stock.id_for_label }}">Initial stock</label>
+                    <label for="{{ form.current_stock.id_for_label }}">{% if is_edit %}Current stock{% else %}Initial stock{% endif %}</label>
                     {{ form.current_stock }}
                     {{ form.current_stock.errors }}
+                    {% if is_edit %}<div class="info">{{ form.current_stock.help_text }}</div>{% endif %}
                 </div>
-                {% endif %}
                 <div class="form-group">
                     <label for="{{ form.minimum_stock.id_for_label }}">Minimum stock</label>
                     {{ form.minimum_stock }}

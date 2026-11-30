@@ -136,6 +136,7 @@ def _log_movement(
     unit_price=None,
     location=None,
     notes="",
+    reference_id=None,
 ):
     unit_price = unit_price or ZERO
     StockMovement.objects.create(
@@ -145,6 +146,7 @@ def _log_movement(
         quantity_before=before,
         quantity_after=after,
         reference_type=reference_type,
+        reference_id=reference_id,
         reference_number=reference_number,
         unit_price=unit_price,
         total_value=_money(quantity * unit_price),
@@ -270,10 +272,26 @@ def product_create(request):
     if request.method == "POST":
         form = ProductForm(request.POST)
         if form.is_valid():
-            product = form.save(commit=False)
-            product.created_by = request.user.id
-            product.updated_by = request.user.id
-            product.save()
+            initial_stock = form.cleaned_data.get("current_stock") or ZERO
+            with transaction.atomic():
+                product = form.save(commit=False)
+                product.created_by = request.user.id
+                product.updated_by = request.user.id
+                product.save()
+                if initial_stock > 0:
+                    _log_movement(
+                        product.id,
+                        "adjustment_in",
+                        initial_stock,
+                        ZERO,
+                        initial_stock,
+                        "product",
+                        product.product_code,
+                        request.user.id,
+                        unit_price=product.cost_price,
+                        notes="Opening stock",
+                        reference_id=product.id,
+                    )
             messages.success(request, f"Product {product.name} created.")
             return redirect(f"/inventory/products/view/{product.id}")
         messages.error(request, "Please correct the errors below.")
@@ -299,11 +317,39 @@ def product_edit(request, pk):
         return redirect(f"/inventory/products/view/{pk}")
     product = get_object_or_404(Product, pk=pk)
     if request.method == "POST":
-        form = ProductForm(request.POST, instance=product)
-        if form.is_valid():
-            product = form.save(commit=False)
-            product.updated_by = request.user.id
-            product.save()
+        saved = False
+        with transaction.atomic():
+            # Bind the form to the locked row so ModelForm applies submitted
+            # non-stock fields to current data while stock remains untouched.
+            product = Product.objects.select_for_update().get(pk=product.pk)
+            form = ProductForm(request.POST, instance=product)
+            if form.is_valid():
+                product = form.save(commit=False)
+                product.updated_by = request.user.id
+                product.save(
+                    update_fields=[
+                        "product_code",
+                        "barcode",
+                        "product_name",
+                        "name",
+                        "description",
+                        "category_id",
+                        "unit",
+                        "type",
+                        "unit_price",
+                        "cost_price",
+                        "minimum_stock",
+                        "maximum_stock",
+                        "reorder_level",
+                        "reorder_quantity",
+                        "tax_rate",
+                        "status",
+                        "updated_by",
+                        "updated_at",
+                    ]
+                )
+                saved = True
+        if saved:
             messages.success(request, "Product updated.")
             return redirect(f"/inventory/products/view/{product.id}")
         messages.error(request, "Please correct the errors below.")
@@ -717,64 +763,93 @@ def stock_transfer_complete(request, pk):
     transfer = get_object_or_404(StockTransfer, pk=pk)
     if request.method != "POST":
         return redirect(f"/inventory/stock-transfers/view/{transfer.id}")
-    if transfer.status != "pending":
-        messages.error(request, "Only pending transfers can be completed.")
-        return redirect(f"/inventory/stock-transfers/view/{transfer.id}")
 
-    items = list(StockTransferItem.objects.filter(transfer_id=transfer.id))
     shortages = []
-    for item in items:
-        product = Product.objects.filter(pk=item.product_id).first()
-        available = product.current_stock if product else ZERO
-        if not product or available < item.quantity:
-            label = product.name if product else f"product #{item.product_id}"
-            shortages.append(f"{label} (available {available or 0}, needed {item.quantity})")
-    if shortages:
-        messages.error(
-            request, "Insufficient stock: " + "; ".join(shortages) + "."
-        )
-        return redirect(f"/inventory/stock-transfers/view/{transfer.id}")
-
+    completed = False
     now = timezone.now()
     with transaction.atomic():
-        for item in items:
-            product = Product.objects.select_for_update().get(pk=item.product_id)
-            available = product.current_stock or ZERO
-            # A location transfer does not change total company stock, so the
-            # movement pair is recorded for the audit trail without a net change.
-            _log_movement(
-                product.id,
-                "transfer_out",
-                item.quantity,
-                available,
-                available,
-                "stock_transfer",
-                transfer.transfer_number,
-                request.user.id,
-                unit_price=item.unit_price,
-                location=transfer.from_location,
-                notes=f"Transfer to {transfer.to_location}",
+        transfer = StockTransfer.objects.select_for_update().get(pk=transfer.pk)
+        if transfer.status == "pending":
+            items = list(
+                StockTransferItem.objects.select_for_update()
+                .filter(transfer_id=transfer.id)
+                .order_by("id")
             )
-            _log_movement(
-                product.id,
-                "transfer_in",
-                item.quantity,
-                available,
-                available,
-                "stock_transfer",
-                transfer.transfer_number,
-                request.user.id,
-                unit_price=item.unit_price,
-                location=transfer.to_location,
-                notes=f"Transfer from {transfer.from_location}",
-            )
-            item.received_quantity = item.quantity
-            item.save(update_fields=["received_quantity"])
-        transfer.status = "completed"
-        transfer.completed_by = request.user.id
-        transfer.completed_at = now
-        transfer.save(update_fields=["status", "completed_by", "completed_at"])
-    messages.success(request, f"Transfer {transfer.transfer_number} completed.")
+            products = {
+                product.id: product
+                for product in Product.objects.select_for_update()
+                .filter(id__in={item.product_id for item in items})
+                .order_by("id")
+            }
+            available = {
+                product_id: product.current_stock or ZERO
+                for product_id, product in products.items()
+            }
+            if not items:
+                shortages.append("the transfer has no items")
+            for item in items:
+                product = products.get(item.product_id)
+                if product is None:
+                    shortages.append(f"product #{item.product_id} is unavailable")
+                    continue
+                if item.quantity <= 0:
+                    shortages.append(f"{product.name} has an invalid quantity")
+                    continue
+                if available[item.product_id] < item.quantity:
+                    shortages.append(
+                        f"{product.name} (available {available[item.product_id]}, "
+                        f"needed {item.quantity})"
+                    )
+                    continue
+                available[item.product_id] -= item.quantity
+
+            if not shortages:
+                for item in items:
+                    product = products[item.product_id]
+                    stock = product.current_stock or ZERO
+                    # A location transfer does not change total company stock, so
+                    # the pair records the audit trail without a net change.
+                    _log_movement(
+                        product.id,
+                        "transfer_out",
+                        item.quantity,
+                        stock,
+                        stock,
+                        "stock_transfer",
+                        transfer.transfer_number,
+                        request.user.id,
+                        unit_price=item.unit_price,
+                        location=transfer.from_location,
+                        notes=f"Transfer to {transfer.to_location}",
+                        reference_id=transfer.id,
+                    )
+                    _log_movement(
+                        product.id,
+                        "transfer_in",
+                        item.quantity,
+                        stock,
+                        stock,
+                        "stock_transfer",
+                        transfer.transfer_number,
+                        request.user.id,
+                        unit_price=item.unit_price,
+                        location=transfer.to_location,
+                        notes=f"Transfer from {transfer.from_location}",
+                        reference_id=transfer.id,
+                    )
+                    item.received_quantity = item.quantity
+                    item.save(update_fields=["received_quantity"])
+                transfer.status = "completed"
+                transfer.completed_by = request.user.id
+                transfer.completed_at = now
+                transfer.save(update_fields=["status", "completed_by", "completed_at"])
+                completed = True
+    if completed:
+        messages.success(request, f"Transfer {transfer.transfer_number} completed.")
+    elif shortages:
+        messages.error(request, "Insufficient stock: " + "; ".join(shortages) + ".")
+    else:
+        messages.error(request, "Only pending transfers can be completed.")
     return redirect(f"/inventory/stock-transfers/view/{transfer.id}")
 
 
@@ -844,45 +919,24 @@ def stock_adjustment_create(request):
                         created_by=request.user.id,
                         created_at=timezone.now(),
                     )
-                    for item in items:
-                        product = Product.objects.select_for_update().get(
-                            pk=item["product"].id
-                        )
-                        before = product.current_stock or ZERO
-                        if form.cleaned_data["type"] == "increase":
-                            after = before + item["quantity"]
-                        else:
-                            after = max(before - item["quantity"], ZERO)
-                        StockAdjustmentItem.objects.create(
-                            adjustment_id=adjustment.id,
-                            product_id=product.id,
-                            quantity=item["quantity"],
-                            quantity_before=before,
-                            quantity_after=after,
-                            unit_cost=product.cost_price or ZERO,
-                            notes=item["notes"],
-                        )
-                        product.current_stock = after
-                        product.stock = int(after)
-                        product.updated_by = request.user.id
-                        product.save()
-                        _log_movement(
-                            product.id,
-                            "adjustment_in"
-                            if form.cleaned_data["type"] == "increase"
-                            else "adjustment_out",
-                            item["quantity"],
-                            before,
-                            after,
-                            "adjustment",
-                            adjustment.adjustment_number,
-                            request.user.id,
-                            unit_price=product.cost_price,
-                            notes=item["notes"],
-                        )
+                    StockAdjustmentItem.objects.bulk_create(
+                        [
+                            StockAdjustmentItem(
+                                adjustment_id=adjustment.id,
+                                product_id=item["product"].id,
+                                quantity=item["quantity"],
+                                quantity_before=ZERO,
+                                quantity_after=ZERO,
+                                unit_cost=item["product"].cost_price or ZERO,
+                                notes=item["notes"],
+                            )
+                            for item in items
+                        ]
+                    )
                 messages.success(
                     request,
-                    f"Adjustment {adjustment.adjustment_number} created and stock updated.",
+                    f"Adjustment {adjustment.adjustment_number} created as a draft. "
+                    "Stock changes when it is approved.",
                 )
                 return redirect(f"/inventory/stock-adjustments/view/{adjustment.id}")
         messages.error(request, "Please correct the errors below.")
@@ -944,16 +998,100 @@ def stock_adjustment_approve(request, pk):
     adjustment = get_object_or_404(StockAdjustment, pk=pk)
     if request.method != "POST":
         return redirect(f"/inventory/stock-adjustments/view/{adjustment.id}")
-    if adjustment.status != "draft":
+
+    shortages = []
+    approved = False
+    now = timezone.now()
+    with transaction.atomic():
+        adjustment = StockAdjustment.objects.select_for_update().get(pk=adjustment.pk)
+        if adjustment.status == "draft":
+            items = list(
+                StockAdjustmentItem.objects.select_for_update()
+                .filter(adjustment_id=adjustment.id)
+                .order_by("id")
+            )
+            products = {
+                product.id: product
+                for product in Product.objects.select_for_update()
+                .filter(id__in={item.product_id for item in items})
+                .order_by("id")
+            }
+            running_stock = {
+                product_id: product.current_stock or ZERO
+                for product_id, product in products.items()
+            }
+            planned = []
+            if not items:
+                shortages.append("the adjustment has no items")
+            for item in items:
+                product = products.get(item.product_id)
+                if product is None:
+                    shortages.append(f"product #{item.product_id} is unavailable")
+                    continue
+                if item.quantity <= 0:
+                    shortages.append(f"{product.name} has an invalid quantity")
+                    continue
+                before = running_stock[item.product_id]
+                if adjustment.type == "increase":
+                    after = before + item.quantity
+                elif adjustment.type == "decrease":
+                    after = before - item.quantity
+                else:
+                    shortages.append("the adjustment type is invalid")
+                    continue
+                running_stock[item.product_id] = after
+                if after < 0:
+                    shortages.append(
+                        f"{product.name} (available {before}, needed {item.quantity})"
+                    )
+                planned.append((item, product, before, after))
+
+            # Nothing is written until every decrease has passed validation.
+            if not shortages:
+                for item, product, before, after in planned:
+                    item.quantity_before = before
+                    item.quantity_after = after
+                    item.unit_cost = product.cost_price or item.unit_cost or ZERO
+                    item.save(
+                        update_fields=["quantity_before", "quantity_after", "unit_cost"]
+                    )
+                    product.current_stock = after
+                    product.stock = int(after)
+                    product.updated_by = request.user.id
+                    product.save(
+                        update_fields=[
+                            "current_stock",
+                            "stock",
+                            "updated_by",
+                            "updated_at",
+                        ]
+                    )
+                    _log_movement(
+                        product.id,
+                        "adjustment_in"
+                        if adjustment.type == "increase"
+                        else "adjustment_out",
+                        item.quantity,
+                        before,
+                        after,
+                        "adjustment",
+                        adjustment.adjustment_number,
+                        request.user.id,
+                        unit_price=item.unit_cost,
+                        notes=item.notes,
+                        reference_id=adjustment.id,
+                    )
+                adjustment.status = "approved"
+                adjustment.approved_by = request.user.id
+                adjustment.approved_at = now
+                adjustment.save(update_fields=["status", "approved_by", "approved_at"])
+                approved = True
+    if approved:
+        messages.success(request, f"Adjustment {adjustment.adjustment_number} approved.")
+    elif shortages:
+        messages.error(request, "Insufficient stock: " + "; ".join(shortages) + ".")
+    else:
         messages.error(request, "Only draft adjustments can be approved.")
-        return redirect(f"/inventory/stock-adjustments/view/{adjustment.id}")
-    adjustment.status = "approved"
-    adjustment.approved_by = request.user.id
-    adjustment.approved_at = timezone.now()
-    adjustment.save(update_fields=["status", "approved_by", "approved_at"])
-    messages.success(
-        request, f"Adjustment {adjustment.adjustment_number} approved."
-    )
     return redirect(f"/inventory/stock-adjustments/view/{adjustment.id}")
 
 

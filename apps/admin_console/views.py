@@ -28,6 +28,7 @@ from apps.core.models import (
 )
 from apps.core.permissions import admin_required, get_access
 from apps.core.services import get_company_settings, get_currency_symbol
+from apps.saas.models import TenantMembership
 
 MODULE_ROWS = (
     ("Human Resources", "users", "/hr/dashboard", Employee, {"status": "active"}, "employees"),
@@ -64,6 +65,14 @@ def dashboard(request):
     today = timezone.localdate()
     month_start = today.replace(day=1)
     since = timezone.now() - timedelta(days=7)
+    tenant = getattr(request, "tenant", None)
+    users = User.objects.all()
+    if tenant is not None:
+        users = users.filter(
+            id__in=TenantMembership.objects.filter(tenant=tenant).values_list(
+                "user_id", flat=True
+            )
+        )
 
     invoices = Invoice.objects.all()
     revenue_total = _money(invoices.filter(status="paid").aggregate(t=Sum("total_amount"))["t"])
@@ -80,8 +89,8 @@ def dashboard(request):
     outstanding = _money(outstanding_totals["total"]) - _money(outstanding_totals["paid"])
 
     stats = {
-        "users": User.objects.count(),
-        "active_users": User.objects.filter(status="active").count(),
+        "users": users.count(),
+        "active_users": users.filter(status="active").count(),
         "clients": Client.objects.filter(deleted_at__isnull=True).count(),
         "employees": Employee.objects.filter(status="active").count(),
         "quotes": Quote.objects.count(),
@@ -102,22 +111,29 @@ def dashboard(request):
 
     module_rows = []
     for label, icon, url, model, filters, noun in MODULE_ROWS:
+        queryset = users if model is User else model.objects.filter(**filters)
+        if model is User:
+            queryset = queryset.filter(**filters)
         module_rows.append(
             {
                 "label": label,
                 "icon": icon,
                 "url": url,
-                "count": model.objects.filter(**filters).count(),
+                "count": queryset.count(),
                 "noun": noun,
             }
         )
 
     recent_audit = list(AuditLog.objects.order_by("-created_at")[:12])
-    user_emails = dict(User.objects.values_list("id", "email"))
+    user_emails = dict(
+        users.filter(id__in=[entry.user_id for entry in recent_audit]).values_list(
+            "id", "email"
+        )
+    )
     for entry in recent_audit:
         entry.user_email = user_emails.get(entry.user_id, f"User #{entry.user_id}")
 
-    recent_users = list(User.objects.order_by("-id")[:6])
+    recent_users = list(users.order_by("-id")[:6])
     role_names = dict(Role.objects.values_list("id", "display_name"))
     assignments: dict[int, list[str]] = {}
     for user_id, role_id in UserRole.objects.filter(

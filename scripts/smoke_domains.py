@@ -11,8 +11,11 @@ from datetime import timedelta
 
 import django
 
+from scripts.smoke_guard import require_smoke_context, runtime_password
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
 
 from django.core.management import call_command
 from django.db import transaction
@@ -78,10 +81,10 @@ def post(client, path, data=None, **kwargs):
     return client.post(path, data or {}, **kwargs)
 
 
-def auth_client(host, user=None):
+def auth_client(host, *, login_email=None, login_password=None):
     client = TestClient(headers={"host": host}, raise_request_exception=False)
-    if user is not None:
-        client.force_login(user)
+    if login_email is not None:
+        assert client.login(email=login_email, password=login_password), login_email
     return client
 
 
@@ -105,9 +108,13 @@ with transaction.atomic():
         status="active",
         currency="KES",
     )
+    owner_password = runtime_password()
+    staff_password = runtime_password()
+    other_owner_password = runtime_password()
+    outsider_password = runtime_password()
     owner = User.objects.create_user(
         email=f"owner-domain-{stamp}@example.com",
-        password="SmokeDomain!234",
+        password=owner_password,
         username=f"domain-owner-{stamp}",
         first_name="Dana",
         last_name="Owner",
@@ -115,19 +122,19 @@ with transaction.atomic():
     )
     staff = User.objects.create_user(
         email=f"staff-domain-{stamp}@example.com",
-        password="SmokeDomain!234",
+        password=staff_password,
         username=f"domain-staff-{stamp}",
         role="employee",
     )
     other_owner = User.objects.create_user(
         email=f"owner-other-{stamp}@example.com",
-        password="SmokeDomain!234",
+        password=other_owner_password,
         username=f"other-owner-{stamp}",
         role="admin",
     )
     outsider = User.objects.create_user(
         email=f"outsider-{stamp}@example.com",
-        password="SmokeDomain!234",
+        password=outsider_password,
         username=f"outsider-{stamp}",
         role="employee",
     )
@@ -135,11 +142,12 @@ with transaction.atomic():
     TenantMembership.objects.create(tenant=tenant_a, user=staff, role="member")
     TenantMembership.objects.create(tenant=tenant_b, user=other_owner, role="owner")
 
-    platform_admin = User.objects.get(email="admin@sora.com")
-    owner_client = auth_client("localhost", owner)
-    staff_client = auth_client("localhost", staff)
-    other_client = auth_client("localhost", other_owner)
-    cloud_client = auth_client("localhost", platform_admin)
+    owner_client = auth_client("localhost", login_email=owner.email, login_password=owner_password)
+    staff_client = auth_client("localhost", login_email=staff.email, login_password=staff_password)
+    other_client = auth_client(
+        "localhost", login_email=other_owner.email, login_password=other_owner_password
+    )
+    cloud_client = auth_client("localhost", login_email=email, login_password=password)
 
     # ------------------------------------------------------------------
     # Hostname normalisation and reserved names.
@@ -325,7 +333,7 @@ with transaction.atomic():
     response = post(
         login_client,
         "/login",
-        {"email": owner.email, "password": "SmokeDomain!234"},
+        {"email": owner.email, "password": owner_password},
     )
     check("custom_login_post", response.status_code == 302, str(response.status_code))
     response = login_client.get("/dashboard")
@@ -347,7 +355,7 @@ with transaction.atomic():
     response = post(
         wrong_client,
         "/login",
-        {"email": other_owner.email, "password": "SmokeDomain!234"},
+        {"email": other_owner.email, "password": other_owner_password},
     )
     text = html(response)
     check(
@@ -358,7 +366,9 @@ with transaction.atomic():
     )
     check("wrong_workspace_not_logged_in", wrong_client.get("/login").status_code == 200)
 
-    outsider_client = auth_client(HOST1, outsider)
+    outsider_client = auth_client(
+        HOST1, login_email=outsider.email, login_password=outsider_password
+    )
     response = outsider_client.get("/dashboard")
     text = html(response)
     check("non_member_403", response.status_code == 403, str(response.status_code))
@@ -372,7 +382,7 @@ with transaction.atomic():
         "non_member_json",
         response.status_code == 403 and payload.get("error") == "workspace_access_denied",
     )
-    support_client = auth_client(HOST1, platform_admin)
+    support_client = auth_client(HOST1, login_email=email, login_password=password)
     response = support_client.get("/cloud/")
     check(
         "platform_admin_can_reach_cloud",

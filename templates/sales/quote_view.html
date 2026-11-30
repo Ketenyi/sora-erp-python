@@ -17,7 +17,7 @@
     </div>
     <div class="page-actions">
         <a href="/sales/quotes" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Back</a>
-        {% if can_manage and quote.status != "converted" %}
+        {% if can_edit %}
         <a href="/sales/quotes/edit/{{ quote.id }}" class="btn btn-secondary"><i class="fas fa-pen"></i> Edit</a>
         {% endif %}
         <button type="button" class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> Print</button>

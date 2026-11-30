@@ -2,23 +2,29 @@ import os
 
 import django
 
+from scripts.smoke_guard import require_smoke_context, secondary_credential
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
+manager_email, manager_password = secondary_credential("manager")
+viewer_email, viewer_password = secondary_credential("viewer")
+employee_email, employee_password = secondary_credential("employee")
 
 from django.db import transaction
 from django.test import Client as TestClient
 
-from apps.core.models import PmFeatureFlag, Project, User
-from apps.core.tenancy import default_tenant, set_current_tenant
+from apps.core.models import PmFeatureFlag, Project
+from apps.core.tenancy import set_current_tenant
 
-set_current_tenant(default_tenant())
+set_current_tenant(tenant)
 
 failures = []
 
 
-def session(user_id):
+def session(login_email, login_password):
     client = TestClient(headers={"host": "localhost"})
-    client.force_login(User.objects.get(pk=user_id))
+    assert client.login(email=login_email, password=login_password), login_email
     return client
 
 
@@ -30,10 +36,10 @@ def expect(label, response, status):
     return response
 
 
-admin = session(1)
-manager = session(5)
-viewer = session(3)
-employee = session(6)
+admin = session(email, password)
+manager = session(manager_email, manager_password)
+viewer = session(viewer_email, viewer_password)
+employee = session(employee_email, employee_password)
 
 admin_license = expect("admin license page", admin.get("/projects/license"), 200)
 expect("manager license page denied", manager.get("/projects/license"), 403)

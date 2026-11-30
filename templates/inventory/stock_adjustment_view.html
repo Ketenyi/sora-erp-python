@@ -77,7 +77,11 @@
                 </div>
                 {% endif %}
                 <div class="alert alert-info" style="background:#fef3c7; color:#92400e; margin-top:16px; font-size:12px;">
-                    Stock was applied when this adjustment was created; approving marks it as reviewed.
+                    {% if adjustment.status == "draft" %}
+                    Stock is unchanged until this draft is approved. Approval validates all decreases against current stock before applying any changes.
+                    {% else %}
+                    Stock changes and movements were recorded when this adjustment was approved.
+                    {% endif %}
                 </div>
             </div>
         </div>

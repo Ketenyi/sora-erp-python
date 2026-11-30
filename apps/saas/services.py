@@ -12,6 +12,7 @@ from django.db.models import Case, Count, Q, Sum, When
 from django.utils import timezone
 from django.utils.text import slugify
 
+from apps.core.crypto import decrypt_secret
 from apps.saas.models import (
     Announcement,
     AnnouncementDismissal,
@@ -54,13 +55,23 @@ AUDIENCE_STATUS = {
 }
 
 
-def platform_settings() -> dict:
-    """Return every global setting with its typed value."""
+def platform_settings(*, reveal_secrets: bool = False) -> dict:
+    """Return typed global settings, keeping secrets encrypted by default.
+
+    Only runtime credential consumers should request ``reveal_secrets=True``;
+    the result must never be passed to a template or log.
+    """
     try:
         rows = list(PlatformSetting.objects.all())
     except Exception:
         return {}
-    return {row.key: row.typed_value for row in rows}
+    values = {}
+    for row in rows:
+        if reveal_secrets and row.value_type == "secret":
+            values[row.key] = decrypt_secret(row.value or "")
+        else:
+            values[row.key] = row.typed_value
+    return values
 
 
 def platform_setting(key: str, default=None):
@@ -340,20 +351,26 @@ def provision_tenant(
 
     TenantMembership.objects.create(tenant=tenant, user=user, role="owner", status="active")
 
-    from apps.core.services import provision_company_settings
+    from apps.core.services import provision_company_settings, provision_tenant_rbac
 
     provision_company_settings(tenant)
+    provision_tenant_rbac(tenant)
 
     catalogue = {module.code: module for module in available_modules()}
-    if module_codes is None:
-        selected = list(catalogue.values())
+    if plan is not None:
+        requested_codes = list(plan.included_modules or [])
+    elif module_codes is None:
+        # Public trials intentionally start with the available catalogue. Callers
+        # provisioning a specific workspace pass an explicit list instead.
+        requested_codes = list(catalogue)
     else:
-        selected = [catalogue[code] for code in module_codes if code in catalogue]
-    if not selected:
-        selected = list(catalogue.values())
-    if plan and plan.included_modules:
-        selected_codes = set(plan.included_modules)
-        selected = [module for module in all_modules() if module.code in selected_codes]
+        requested_codes = list(dict.fromkeys(module_codes))
+    unknown_codes = sorted(set(requested_codes) - set(catalogue))
+    if unknown_codes:
+        raise ValueError(
+            "Unknown or unavailable module code(s): " + ", ".join(unknown_codes)
+        )
+    selected = [catalogue[code] for code in requested_codes]
 
     for module in selected:
         TenantModule.objects.create(
@@ -379,7 +396,7 @@ def send_platform_mail(subject: str, body: str, recipients: list[str], html: str
     recipients = [email for email in recipients if email]
     if not recipients:
         return False
-    data = platform_settings()
+    data = platform_settings(reveal_secrets=True)
     host = str(data.get("saas_smtp_host") or "").strip()
     if not host and settings.EMAIL_BACKEND.endswith("smtp.EmailBackend") and not settings.EMAIL_HOST_USER:
         # No mailbox is configured; let the caller surface a manual fallback instead of timing out.

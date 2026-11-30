@@ -22,7 +22,7 @@
         {% endif %}
         <button type="button" class="btn btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
         <a href="/invoices/view/{{ invoice.id }}/pdf" class="btn btn-secondary"><i class="fas fa-file-pdf"></i> PDF</a>
-        {% if can_edit and client.email %}
+        {% if can_email and client.email %}
         <form method="post" action="/invoices/send/{{ invoice.id }}" onsubmit="return confirm('Email {{ invoice.invoice_number }} to {{ client.email|escapejs }}?');">
             {% csrf_token %}
             <button type="submit" class="btn btn-secondary"><i class="fas fa-paper-plane"></i> Email</button>

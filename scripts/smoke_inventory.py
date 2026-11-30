@@ -7,7 +7,12 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
 import django  # noqa: E402
 
+from scripts.smoke_guard import require_smoke_context, secondary_credential  # noqa: E402
+
 django.setup()
+tenant, email, password = require_smoke_context()
+sales_email, sales_password = secondary_credential("sales")
+manager_email, manager_password = secondary_credential("manager")
 
 from django.conf import settings  # noqa: E402
 from django.db import transaction  # noqa: E402
@@ -19,13 +24,14 @@ from apps.core.models import (  # noqa: E402
     Product,
     ProductCategory,
     StockAdjustment,
+    StockAdjustmentItem,
     StockMovement,
     StockTransfer,
     Warehouse,
 )
-from apps.core.tenancy import default_tenant, set_current_tenant  # noqa: E402
+from apps.core.tenancy import set_current_tenant  # noqa: E402
 
-set_current_tenant(default_tenant())
+set_current_tenant(tenant)
 
 setup_test_environment()
 settings.ALLOWED_HOSTS = list(settings.ALLOWED_HOSTS) + ["testserver"]
@@ -45,7 +51,7 @@ def check(label, condition):
 
 with transaction.atomic():
     client = Client()
-    check("login", client.login(email="admin@sora.com", password="admin123"))
+    check("login", client.login(email=email, password=password))
 
     for path in [
         "/inventory/dashboard",
@@ -98,6 +104,18 @@ with transaction.atomic():
     check("product created", product is not None)
     check("product_name mirrored", product and product.product_name == "Test Widget")
     check("initial stock saved", product and product.current_stock == 10)
+    check(
+        "opening stock movement logged",
+        product and StockMovement.objects.filter(
+            product_id=product.id,
+            reference_type="product",
+            reference_id=product.id,
+            movement_type="adjustment_in",
+            quantity=Decimal("10.00"),
+            quantity_before=Decimal("0.00"),
+            quantity_after=Decimal("10.00"),
+        ).exists(),
+    )
 
     response = client.get(f"/inventory/products/view/{product.id}")
     check("product view 200", response.status_code == 200)
@@ -195,13 +213,28 @@ with transaction.atomic():
     adjustment = StockAdjustment.objects.filter(notes="smoke adjustment").first()
     check("adjustment created", adjustment is not None and adjustment.status == "draft")
     product.refresh_from_db()
-    check("adjustment applied stock immediately", product.current_stock == 7)
+    check("draft adjustment leaves stock unchanged", product.current_stock == 10)
+    check(
+        "draft adjustment writes no movement",
+        adjustment and not StockMovement.objects.filter(
+            product_id=product.id, reference_number=adjustment.adjustment_number
+        ).exists(),
+    )
     response = client.get(f"/inventory/stock-adjustments/view/{adjustment.id}")
     check("adjustment view 200", response.status_code == 200)
     response = client.post(f"/inventory/stock-adjustments/approve/{adjustment.id}")
     check("approve adjustment redirects", response.status_code == 302)
     adjustment.refresh_from_db()
+    product.refresh_from_db()
     check("adjustment approved", adjustment.status == "approved")
+    check("approval applies stock once", product.current_stock == 7)
+    adjustment_item = StockAdjustmentItem.objects.filter(adjustment_id=adjustment.id).first() if adjustment else None
+    check(
+        "adjustment records actual quantities",
+        adjustment_item
+        and adjustment_item.quantity_before == Decimal("10.00")
+        and adjustment_item.quantity_after == Decimal("7.00"),
+    )
     check(
         "adjustment logged movement",
         StockMovement.objects.filter(
@@ -227,13 +260,13 @@ with transaction.atomic():
 
     # Sales user has no inventory access
     sales_client = Client()
-    sales_client.login(email="sales@sora.com", password="sales123")
+    sales_client.login(email=sales_email, password=sales_password)
     response = sales_client.get("/inventory/products")
     check("sales rep blocked from inventory (403)", response.status_code == 403)
 
     # Manager (viewer) can view but cannot create
     manager_client = Client()
-    manager_client.login(email="manager@sora.com", password="manager123")
+    manager_client.login(email=manager_email, password=manager_password)
     response = manager_client.get("/inventory/products")
     check("manager can view inventory", response.status_code == 200)
     response = manager_client.post(

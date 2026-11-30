@@ -1,7 +1,7 @@
 """Seed realistic HR demo data for the Velldot ERP Python port.
 
 Usage:
-    python manage.py seed_hr
+    python manage.py seed_hr --tenant acme
 
 The command is idempotent: it reuses departments, positions, employees and
 documents by their natural keys so it can be re-run safely.
@@ -46,8 +46,15 @@ from apps.core.models import (
     User,
     WellnessCheckin,
 )
-from apps.core.tenancy import default_tenant, tenant_context
+from apps.core.management.helpers import (
+    active_workspace_admin,
+    add_tenant_argument,
+    require_demo_workspace,
+    resolve_tenant,
+)
+from apps.core.tenancy import tenant_context
 from apps.core.uploads import tenant_media_prefix
+from apps.saas.models import SaasModule
 
 DEPARTMENTS = [
     ("EXEC", "Executive", "Company leadership and strategy", "CC-100"),
@@ -475,20 +482,26 @@ CANDIDATES = [
 class Command(BaseCommand):
     help = "Seed departments, employees, leave, payroll, recruitment and engagement demo data."
 
+    def add_arguments(self, parser):
+        add_tenant_argument(parser)
+
     def handle(self, *args, **options):
-        tenant = default_tenant()
-        if tenant is None:
-            raise CommandError("No workspace exists. Apply migrations before seeding.")
-        with tenant_context(tenant):
+        self.tenant = resolve_tenant(options["tenant"])
+        require_demo_workspace(self.tenant)
+        module = SaasModule.objects.filter(code="SORA_HR").first()
+        if module is None:
+            raise CommandError("The SORA_HR catalogue entry is missing.")
+        if not module.is_available:
+            raise CommandError("The SORA_HR catalogue entry is unavailable.")
+        with tenant_context(self.tenant):
             self._seed()
 
     def _seed(self):
         self.now = timezone.now()
         self.today = timezone.localdate()
-        self.admin_user = User.objects.filter(email="admin@sora.com").first()
+        self.admin_user = active_workspace_admin(self.tenant)
         if self.admin_user is None:
-            self.stderr.write("Run `python manage.py seed_data` before seed_hr.")
-            return
+            raise CommandError("The selected workspace has no active owner or admin.")
         self.admin_id = self.admin_user.id
 
         self.departments = self._seed_departments()
@@ -630,6 +643,13 @@ class Command(BaseCommand):
                 Department.objects.filter(pk=department.id).update(manager_id=head.id)
         return employees
 
+    def _active_workspace_users(self):
+        return User.objects.filter(
+            status="active",
+            tenant_memberships__tenant=self.tenant,
+            tenant_memberships__status="active",
+        )
+
     def _link_users(self):
         mapping = {
             "admin": "admin@sora.com",
@@ -641,7 +661,9 @@ class Command(BaseCommand):
         }
         for key, email in mapping.items():
             employee = self.employees[key]
-            User.objects.filter(email=email).update(employee_id=employee.id)
+            self._active_workspace_users().filter(email=email).update(
+                employee_id=employee.id
+            )
 
     def _seed_leave_types(self):
         leave_types = {}
@@ -711,12 +733,17 @@ class Command(BaseCommand):
             leave_type = self.leave_types[code]
             start = self.today + timedelta(days=start_offset)
             end = self.today + timedelta(days=end_offset)
-            approver_email = "admin@sora.com" if employee.department_id == self.departments["HR"].id else "hr@sora.com"
-            approved_by = (
-                User.objects.filter(email=approver_email).values_list("id", flat=True).first()
-                if status == "approved"
-                else None
-            )
+            approved_by = None
+            if status == "approved":
+                if employee.department_id == self.departments["HR"].id:
+                    approved_by = self.admin_id
+                else:
+                    approved_by = (
+                        self._active_workspace_users()
+                        .filter(email="hr@sora.com")
+                        .values_list("id", flat=True)
+                        .first()
+                    )
             approved_at = self.now - timedelta(days=2) if status == "approved" else None
             LeaveRequest.objects.update_or_create(
                 employee_id=employee.id,
@@ -809,7 +836,12 @@ class Command(BaseCommand):
     def _seed_overtime(self):
         for key, day_offset, hours, status, reason in OVERTIME:
             employee = self.employees[key]
-            approver_user_id = User.objects.filter(email="manager@sora.com").values_list("id", flat=True).first()
+            approver_user_id = (
+                self._active_workspace_users()
+                .filter(email="manager@sora.com")
+                .values_list("id", flat=True)
+                .first()
+            )
             OvertimeRequest.objects.update_or_create(
                 employee_id=employee.id,
                 overtime_date=self.today + timedelta(days=day_offset),

@@ -36,6 +36,7 @@
     <div>
         <form method="post" action="/pos/sales/{{ sale.id }}/refund">
             {% csrf_token %}
+            <input type="hidden" name="idempotency_key" value="{{ refund_idempotency_key }}" required maxlength="64">
             <div class="card">
                 <div class="card-header"><span><i class="fas fa-boxes"></i> Items to refund</span><span class="info">{{ sale.sale_number }}</span></div>
                 <div style="padding: 8px 18px 18px;">

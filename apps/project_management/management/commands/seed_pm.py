@@ -26,10 +26,16 @@ from apps.core.models import (
     SlaContract,
     SlaHealthCheck,
     SlaTicket,
-    User,
 )
-from apps.core.tenancy import default_tenant, tenant_context
+from apps.core.management.helpers import (
+    active_workspace_admin,
+    add_tenant_argument,
+    require_demo_workspace,
+    resolve_tenant,
+)
+from apps.core.tenancy import tenant_context
 from apps.project_management.services import ensure_feature_flags
+from apps.saas.models import SaasModule
 
 DEMO_PROJECT_CODE = "PRJ-2026-001"
 
@@ -41,15 +47,22 @@ def money(value) -> Decimal:
 class Command(BaseCommand):
     help = "Create a demo project portfolio, tasks, approvals, expenses and SLA contracts."
 
+    def add_arguments(self, parser):
+        add_tenant_argument(parser)
+
     def handle(self, *args, **options):
-        tenant = default_tenant()
-        if tenant is None:
-            raise CommandError("No workspace exists. Apply migrations before seeding.")
+        tenant = resolve_tenant(options["tenant"])
+        require_demo_workspace(tenant)
+        module = SaasModule.objects.filter(code="SORA_PROJECTS").first()
+        if module is None:
+            raise CommandError("The SORA_PROJECTS catalogue entry is missing.")
+        if not module.is_available:
+            raise CommandError("The SORA_PROJECTS catalogue entry is unavailable.")
         with tenant_context(tenant):
-            self._seed()
+            self._seed(tenant)
 
     @transaction.atomic
-    def _seed(self):
+    def _seed(self, tenant):
         ensure_feature_flags()
 
         if Project.objects.filter(project_code=DEMO_PROJECT_CODE).exists():
@@ -58,9 +71,9 @@ class Command(BaseCommand):
             ))
             return
 
-        admin = User.objects.filter(role="admin").order_by("id").first() or User.objects.first()
+        admin = active_workspace_admin(tenant)
         if admin is None:
-            raise CommandError("Create at least one user before seeding the project module.")
+            raise CommandError("The selected workspace has no active owner or admin.")
 
         employees = list(Employee.objects.filter(status="active").order_by("id")[:5])
         if len(employees) < 2:

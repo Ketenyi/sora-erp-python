@@ -12,13 +12,14 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncMonth
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
+from apps.accounts.services import AccountingError, post_invoice
 from apps.core.audit import log_audit
 from apps.core.document_pdf import pdf_response, quotation_pdf
 from apps.core.mail import MailNotConfigured, send_template_email
@@ -334,6 +335,9 @@ def quote_create(request):
 def quote_edit(request, pk):
     quotes, access = _scoped_quotes(request)
     quote = get_object_or_404(quotes, pk=pk)
+    if quote.status in {"converted", "rejected", "expired"}:
+        messages.error(request, "Converted, rejected, or expired quotes cannot be edited.")
+        return redirect(f"/sales/quotes/view/{quote.id}")
     if request.method == "POST":
         form = QuoteForm(request.POST)
         formset = _prepare_formset(request, quote)
@@ -345,6 +349,14 @@ def quote_edit(request, pk):
                 subtotal, discount, tax, total = _totals(form, items)
                 if not form.errors:
                     with transaction.atomic():
+                        quote = quotes.select_for_update().get(pk=pk)
+                        if quote.status in {"converted", "rejected", "expired"}:
+                            messages.error(
+                                request,
+                                "This quote is no longer editable because it is "
+                                "converted, rejected, or expired.",
+                            )
+                            return redirect(f"/sales/quotes/view/{quote.id}")
                         quote.client_id = form.cleaned_data["client"].id
                         quote.assigned_to = (
                             form.cleaned_data["assigned_to"].id
@@ -368,7 +380,25 @@ def quote_edit(request, pk):
                         if quote.status == "approved" and not quote.approved_at:
                             quote.approved_at = timezone.now()
                             quote.approved_by = request.user.id
-                        quote.save()
+                        quote.save(
+                            update_fields=[
+                                "client_id",
+                                "assigned_to",
+                                "issue_date",
+                                "valid_until",
+                                "status",
+                                "subtotal",
+                                "discount_amount",
+                                "tax_amount",
+                                "total_amount",
+                                "notes",
+                                "terms_conditions",
+                                "bank_account_id",
+                                "approved_at",
+                                "approved_by",
+                                "updated_at",
+                            ]
+                        )
                         QuoteItem.objects.filter(quote_id=quote.id).delete()
                         QuoteItem.objects.bulk_create(
                             [QuoteItem(quote_id=quote.id, **item) for item in items]
@@ -419,6 +449,12 @@ def quote_view(request, pk):
             "can_manage": access.is_sales_admin
             or quote.created_by == request.user.id
             or quote.assigned_to == request.user.id,
+            "can_edit": (
+                access.is_sales_admin
+                or quote.created_by == request.user.id
+                or quote.assigned_to == request.user.id
+            )
+            and quote.status not in {"converted", "rejected", "expired"},
             "can_approve": access.can("sales", "approve")
             and quote.status in {"draft", "sent"},
             "can_convert": access.can("sales", "edit") and quote.status == "approved",
@@ -544,13 +580,15 @@ def quote_approve(request, pk):
     if not access.can("sales", "approve"):
         messages.error(request, "You do not have permission to approve quotes.")
         return redirect(f"/sales/quotes/view/{quote.id}")
-    if quote.status not in {"draft", "sent"}:
-        messages.error(request, "Only draft or sent quotes can be approved.")
-        return redirect(f"/sales/quotes/view/{quote.id}")
-    quote.status = "approved"
-    quote.approved_at = timezone.now()
-    quote.approved_by = request.user.id
-    quote.save(update_fields=["status", "approved_at", "approved_by", "updated_at"])
+    with transaction.atomic():
+        quote = quotes.select_for_update().get(pk=pk)
+        if quote.status not in {"draft", "sent"}:
+            messages.error(request, "Only draft or sent quotes can be approved.")
+            return redirect(f"/sales/quotes/view/{quote.id}")
+        quote.status = "approved"
+        quote.approved_at = timezone.now()
+        quote.approved_by = request.user.id
+        quote.save(update_fields=["status", "approved_at", "approved_by", "updated_at"])
     messages.success(request, f"Quote {quote.quote_number} approved.")
     return redirect(f"/sales/quotes/view/{quote.id}")
 
@@ -583,52 +621,92 @@ def quote_convert(request, pk):
     if not access.can("sales", "edit"):
         messages.error(request, "You do not have permission to convert quotes.")
         return redirect(f"/sales/quotes/view/{quote.id}")
-    if quote.status != "approved":
-        messages.error(request, "Only approved quotes can be converted to invoices.")
-        return redirect(f"/sales/quotes/view/{quote.id}")
-    if quote.converted_to_invoice:
-        messages.error(request, "This quote has already been converted.")
-        return redirect(f"/invoices/view/{quote.converted_to_invoice}")
 
-    items = list(QuoteItem.objects.filter(quote_id=quote.id).order_by("id"))
     today = timezone.localdate()
     defaults = document_defaults()
-    with transaction.atomic():
-        invoice = Invoice.objects.create(
-            invoice_number=next_sequence("INV", "invoices", "invoice_number"),
-            client_id=quote.client_id,
-            quote_id=quote.id,
-            invoice_date=today,
-            due_date=today + timedelta(days=defaults["invoice_due_days"]),
-            status="sent",
-            subtotal=quote.subtotal,
-            discount_amount=quote.discount_amount or Decimal("0"),
-            tax_amount=quote.tax_amount or Decimal("0"),
-            total_amount=quote.total_amount,
-            paid_amount=Decimal("0"),
-            notes=quote.notes,
-            bank_account_id=quote.bank_account_id,
-            payment_terms=defaults["payment_terms"],
-            created_by=request.user.id,
-        )
-        InvoiceItem.objects.bulk_create(
-            [
-                InvoiceItem(
-                    invoice_id=invoice.id,
-                    product_id=item.product_id,
-                    description=item.description,
-                    quantity=item.quantity,
-                    unit_price=item.unit_price,
-                    discount=item.discount,
-                    total=item.total,
+    created = False
+    try:
+        with transaction.atomic():
+            quote = quotes.select_for_update().get(pk=pk)
+            invoice = Invoice.objects.filter(quote_id=quote.id).first()
+            if invoice is None:
+                if quote.status != "approved" or quote.converted_to_invoice is not None:
+                    messages.error(
+                        request,
+                        "Only approved, unconverted quotes can be converted to invoices.",
+                    )
+                    return redirect(f"/sales/quotes/view/{quote.id}")
+                items = list(
+                    QuoteItem.objects.filter(quote_id=quote.id).order_by("id")
                 )
-                for item in items
-            ]
+                invoice = Invoice.objects.create(
+                    invoice_number=next_sequence(
+                        "INV", "invoices", "invoice_number"
+                    ),
+                    client_id=quote.client_id,
+                    quote_id=quote.id,
+                    invoice_date=today,
+                    due_date=today + timedelta(days=defaults["invoice_due_days"]),
+                    status="sent",
+                    subtotal=quote.subtotal,
+                    discount_amount=quote.discount_amount or Decimal("0"),
+                    tax_amount=quote.tax_amount or Decimal("0"),
+                    total_amount=quote.total_amount,
+                    paid_amount=Decimal("0"),
+                    notes=quote.notes,
+                    bank_account_id=quote.bank_account_id,
+                    payment_terms=defaults["payment_terms"],
+                    created_by=request.user.id,
+                )
+                InvoiceItem.objects.bulk_create(
+                    [
+                        InvoiceItem(
+                            invoice_id=invoice.id,
+                            product_id=item.product_id,
+                            description=item.description,
+                            quantity=item.quantity,
+                            unit_price=item.unit_price,
+                            discount=item.discount,
+                            total=item.total,
+                        )
+                        for item in items
+                    ]
+                )
+                quote.status = "converted"
+                quote.converted_to_invoice = invoice.id
+                quote.save(
+                    update_fields=["status", "converted_to_invoice", "updated_at"]
+                )
+                post_invoice(invoice, user_id=request.user.id)
+                created = True
+            elif (
+                quote.status != "converted"
+                or quote.converted_to_invoice != invoice.id
+            ):
+                # Repair a stale pointer without creating a second document.
+                quote.status = "converted"
+                quote.converted_to_invoice = invoice.id
+                quote.save(
+                    update_fields=["status", "converted_to_invoice", "updated_at"]
+                )
+    except AccountingError as exc:
+        messages.error(
+            request,
+            "Invoice was not created from quote because accounting could not be "
+            f"posted: {exc}",
         )
-        quote.status = "converted"
-        quote.converted_to_invoice = invoice.id
-        quote.save(update_fields=["status", "converted_to_invoice", "updated_at"])
-    messages.success(request, f"Invoice {invoice.invoice_number} created from quote.")
+        return redirect(f"/sales/quotes/view/{quote.id}")
+    except IntegrityError:
+        # A concurrent conversion may have won after our first lookup. The
+        # tenant/quote unique constraint is the final duplicate guard.
+        invoice = Invoice.objects.filter(quote_id=quote.id).first()
+        if invoice is None:
+            raise
+
+    if created:
+        messages.success(request, f"Invoice {invoice.invoice_number} created from quote.")
+    else:
+        messages.info(request, f"Invoice {invoice.invoice_number} already exists for this quote.")
     return redirect(f"/invoices/view/{invoice.id}")
 
 

@@ -82,6 +82,11 @@ class InvoiceForm(StyledFormMixin, forms.ModelForm):
             self.fields["due_date"].initial = issue_date + timedelta(
                 days=defaults["invoice_due_days"]
             )
+        if not self.instance.pk:
+            self.fields["status"].choices = [("draft", "Draft"), ("sent", "Sent")]
+        else:
+            # Issued invoices are immutable; sending is a separate posting action.
+            self.fields["status"].choices = [("draft", "Draft")]
         if not self.is_bound and not self.instance.pk:
             self.fields["status"].initial = "sent"
             if "tax_rate" not in self.initial:
@@ -173,6 +178,7 @@ InvoiceItemFormSet = formset_factory(InvoiceItemForm, extra=4, can_delete=False)
 
 
 class PaymentForm(StyledFormMixin, forms.Form):
+    idempotency_key = forms.UUIDField(required=True, widget=forms.HiddenInput)
     amount = forms.DecimalField(
         min_value=Decimal("0.01"),
         max_digits=12,

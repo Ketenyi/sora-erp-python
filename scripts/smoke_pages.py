@@ -2,8 +2,11 @@ import os
 
 import django
 
+from scripts.smoke_guard import require_smoke_context
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
 
 from django.test import Client as TestClient
 from django.urls import URLPattern, URLResolver, get_resolver
@@ -21,7 +24,7 @@ def walk(patterns, prefix=""):
 
 
 client = TestClient(headers={"host": "localhost"})
-assert client.login(email="admin@sora.com", password="admin123")
+assert client.login(email=email, password=password)
 
 urls = sorted(
     {

@@ -25,6 +25,8 @@
             {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors }}</div>{% endif %}
             <form method="post">
                 {% csrf_token %}
+                {{ form.idempotency_key }}
+                {{ form.idempotency_key.errors }}
                 <div class="form-grid">
                     <div class="form-group">
                         <label for="{{ form.amount.id_for_label }}">Amount ({{ currency_symbol }}) *</label>

@@ -12,8 +12,11 @@ from unittest import mock
 
 import django
 
+from scripts.smoke_guard import require_smoke_context
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
 
 from django.core import signing
 from django.core.management import call_command
@@ -23,7 +26,7 @@ from django.test import Client as TestClient
 from django.utils import timezone
 
 from apps.core.models import EmailIdentity, Employee, SlaContract, SlaTicket
-from apps.core.tenancy import default_tenant, tenant_context
+from apps.core.tenancy import tenant_context
 from apps.helpdesk import services
 from apps.helpdesk.models import (
     HelpdeskAgent,
@@ -93,9 +96,8 @@ def build_email(*, sender, subject, body, message_id, in_reply_to="", auto_submi
 
 
 client = TestClient(headers={"host": "localhost"})
-assert client.login(email="admin@sora.com", password="admin123")
+assert client.login(email=email, password=password)
 guest = TestClient(headers={"host": "localhost"})
-tenant = default_tenant()
 failures = []
 outbox = []
 

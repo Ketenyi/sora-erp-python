@@ -1,230 +1,136 @@
-"""Seed base RBAC, company settings and demo accounts.
+"""Seed workspace RBAC, with optional explicitly enabled demo data.
 
 Usage:
-    python manage.py seed_data
-    python manage.py seed_data --demo
+    python manage.py seed_data --tenant acme
+    python manage.py seed_data --tenant acme --demo
 """
 
-from datetime import date, timedelta
+import secrets
+from datetime import timedelta
 from decimal import Decimal
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 from django.utils import timezone
-
-from apps.core.tenancy import default_tenant, tenant_context
 
 from apps.core.models import (
     Attendance,
     BankAccount,
     ChartOfAccount,
     Client,
-    CompanySetting,
     Employee,
     Invoice,
     JournalEntry,
     JournalEntryLine,
-    Permission,
     Product,
     ProductCategory,
     Quote,
-    Role,
-    RolePermission,
     User,
     UserRole,
     Vendor,
     Warehouse,
 )
-
-COMPANY_SETTINGS = {
-    "company_name": "Velldot ERP",
-    "company_logo": "/static/uploads/logo_1775239899.png",
-    "company_email": "info@sora.com",
-    "company_phone": "+254 700 000 000",
-    "company_address": "Nairobi, Kenya",
-    "currency_symbol": "KSh",
-    "currency_code": "KES",
-    "tax_rate": "16",
-    "invoice_terms": "Payment is due within 30 days of the invoice date.",
-    "quote_terms": "This quotation is valid for 30 days from the issue date.",
-    "app_version": "1.0.0",
-}
-
-MODULES = ("hr", "sales", "accounts", "inventory", "purchasing", "crm", "reports", "settings")
-ACTIONS = ("view", "create", "edit", "delete", "approve", "export", "manage")
-
-ROLE_DEFINITIONS = {
-    "admin": ("Administrator", "Full system access"),
-    "sales_admin": ("Sales Manager", "Sales and CRM oversight"),
-    "sales_rep": ("Sales Representative", "Own quotes and clients"),
-    "accounts_admin": ("Accounts Administrator", "Finance and invoicing"),
-    "hr_admin": ("HR Administrator", "Human resources management"),
-    "hr_viewer": ("HR Viewer", "Read-only HR access"),
-    "inventory_admin": ("Inventory Administrator", "Stock and warehouses"),
-    "inventory_clerk": ("Inventory Clerk", "Stock movements and counting"),
-    "procurement_admin": ("Procurement Administrator", "Purchasing and suppliers"),
-    "crm_admin": ("CRM Administrator", "Clients and vendors"),
-    "crm_rep": ("CRM Representative", "Client relationship management"),
-    "viewer": ("Viewer", "Read-only access across modules"),
-    "employee": ("Employee", "HR self-service"),
-}
-
-ROLE_PERMISSIONS = {
-    "admin": {module: set(ACTIONS) for module in MODULES},
-    "sales_admin": {
-        "sales": {"view", "create", "edit", "delete", "approve", "export"},
-        "crm": {"view", "create", "edit", "delete", "export"},
-        "reports": {"view", "export"},
-    },
-    "sales_rep": {
-        "sales": {"view", "create", "edit", "export"},
-        "crm": {"view", "create", "edit"},
-    },
-    "accounts_admin": {
-        "accounts": {"view", "create", "edit", "delete", "approve", "export", "manage"},
-        "sales": {"view", "export"},
-        "purchasing": {"view", "export"},
-        "reports": {"view", "export"},
-    },
-    "hr_admin": {
-        "hr": {"view", "create", "edit", "delete", "approve", "export", "manage"},
-        "reports": {"view", "export"},
-    },
-    "hr_viewer": {"hr": {"view", "export"}},
-    "inventory_admin": {
-        "inventory": {"view", "create", "edit", "delete", "export", "manage"},
-        "purchasing": {"view"},
-        "reports": {"view", "export"},
-    },
-    "inventory_clerk": {"inventory": {"view", "create", "edit", "export"}},
-    "procurement_admin": {
-        "purchasing": {"view", "create", "edit", "delete", "approve", "export", "manage"},
-        "inventory": {"view"},
-        "accounts": {"view"},
-        "reports": {"view", "export"},
-    },
-    "crm_admin": {
-        "crm": {"view", "create", "edit", "delete", "export"},
-        "sales": {"view", "create", "edit"},
-    },
-    "crm_rep": {"crm": {"view", "create", "edit"}},
-    "viewer": {module: {"view", "export"} for module in MODULES},
-    "employee": {"hr": {"view"}},
-}
+from apps.core.management.helpers import (
+    add_tenant_argument,
+    require_demo_workspace,
+    resolve_tenant,
+)
+from apps.core.services import provision_company_settings, provision_tenant_rbac
+from apps.core.tenancy import tenant_context
+from apps.saas.models import TenantMembership
 
 USERS = [
     {
         "email": "admin@sora.com",
-        "password": "admin123",
         "username": "admin",
         "first_name": "System",
         "last_name": "Administrator",
         "role": "admin",
         "login_role": "admin",
+        "membership_role": "owner",
     },
     {
         "email": "sales@sora.com",
-        "password": "sales123",
         "username": "sales",
         "first_name": "John",
         "last_name": "Sales",
         "role": "sales",
         "login_role": "sales_rep",
+        "membership_role": "member",
     },
     {
         "email": "accounts@sora.com",
-        "password": "acc123",
         "username": "accounts",
         "first_name": "Jane",
         "last_name": "Accountant",
         "role": "accountant",
         "login_role": "accounts_admin",
+        "membership_role": "member",
     },
     {
         "email": "hr@sora.com",
-        "password": "hr123",
         "username": "hr",
         "first_name": "Mary",
         "last_name": "HR",
         "role": "hr_manager",
         "login_role": "hr_admin",
+        "membership_role": "member",
     },
     {
         "email": "manager@sora.com",
-        "password": "manager123",
         "username": "manager",
         "first_name": "Peter",
         "last_name": "Manager",
         "role": "manager",
         "login_role": "sales_admin",
+        "membership_role": "manager",
     },
     {
         "email": "brian.otieno@sora.com",
-        "password": "employee123",
         "username": "brian",
         "first_name": "Brian",
         "last_name": "Otieno",
         "role": "employee",
         "login_role": "employee",
+        "membership_role": "member",
     },
 ]
 
 
 class Command(BaseCommand):
-    help = "Seed company settings, roles, permissions and demo user accounts."
+    help = "Seed roles and permissions for an explicit workspace; demo data is opt-in."
 
     def add_arguments(self, parser):
+        add_tenant_argument(parser)
         parser.add_argument(
             "--demo",
             action="store_true",
-            help="Also create sample clients, products, quotes, invoices and employees.",
+            help="Also create sample users and business data in an isolated workspace.",
         )
 
+    @transaction.atomic
     def handle(self, *args, **options):
-        self.stdout.write("Seeding company settings...")
-        for key, value in COMPANY_SETTINGS.items():
-            CompanySetting.objects.update_or_create(
-                tenant=None, setting_key=key, defaults={"setting_value": value}
-            )
+        self.tenant = resolve_tenant(options["tenant"])
+        if options["demo"]:
+            require_demo_workspace(self.tenant)
 
-        self.stdout.write("Seeding permissions...")
-        permissions = {}
-        for module in MODULES:
-            for action in ACTIONS:
-                permission, _ = Permission.objects.get_or_create(
-                    module=module,
-                    action=action,
-                    defaults={
-                        "name": f"{action.title()} {module}",
-                        "description": f"Allows {action} on {module}",
-                    },
-                )
-                permissions[(module, action)] = permission
+        with tenant_context(self.tenant):
+            self.stdout.write("Seeding workspace settings...")
+            provision_company_settings(self.tenant)
+            self.stdout.write("Seeding workspace roles and permissions...")
+            self.roles = provision_tenant_rbac(self.tenant)
+            self.demo_admin = None
 
-        self.stdout.write("Seeding roles...")
-        now = timezone.now()
-        roles = {}
-        for name, (display_name, description) in ROLE_DEFINITIONS.items():
-            role, _ = Role.objects.get_or_create(
-                name=name,
-                defaults={
-                    "display_name": display_name,
-                    "description": description,
-                    "created_at": now,
-                    "updated_at": now,
-                },
-            )
-            roles[name] = role
+            if options["demo"]:
+                self._seed_demo_users()
+                if self.demo_admin is None:
+                    raise CommandError("The demo workspace owner account is unavailable.")
+                self._seed_demo()
 
-        for role_name, module_actions in ROLE_PERMISSIONS.items():
-            role = roles[role_name]
-            for module, actions in module_actions.items():
-                for action in actions:
-                    RolePermission.objects.get_or_create(
-                        role_id=role.id,
-                        permission_id=permissions[(module, action)].id,
-                    )
+        self.stdout.write(self.style.SUCCESS("Seed complete."))
 
-        self.stdout.write("Seeding user accounts...")
+    def _seed_demo_users(self):
+        self.stdout.write("Seeding demo user accounts...")
         for spec in USERS:
             user, created = User.objects.get_or_create(
                 email=spec["email"],
@@ -234,30 +140,29 @@ class Command(BaseCommand):
                     "last_name": spec["last_name"],
                     "role": spec["role"],
                     "status": "active",
+                    "is_platform_admin": False,
                 },
             )
             if created:
-                user.set_password(spec["password"])
+                password = secrets.token_urlsafe(18)
+                user.set_password(password)
                 user.save(update_fields=["password"])
-                self.stdout.write(f"  created {spec['email']}")
+                self.stdout.write(
+                    f"  created {spec['email']} (temporary password: {password})"
+                )
             else:
-                self.stdout.write(f"  exists  {spec['email']}")
-            UserRole.objects.get_or_create(
-                user_id=user.id, role_id=roles[spec["login_role"]].id
+                self.stdout.write(f"  exists  {spec['email']} (password unchanged)")
+            TenantMembership.objects.get_or_create(
+                tenant=self.tenant,
+                user=user,
+                defaults={"role": spec["membership_role"], "status": "active"},
             )
-
-        if options["demo"]:
-            tenant = default_tenant()
-            if tenant is None:
-                raise CommandError("No workspace exists. Apply migrations before seeding.")
-            with tenant_context(tenant):
-                self._seed_demo()
-
-        self.stdout.write(self.style.SUCCESS("Seed complete."))
-        self.stdout.write(
-            "Sign in with admin@sora.com / admin123 (admin), "
-            "sales@sora.com / sales123, accounts@sora.com / acc123."
-        )
+            UserRole.objects.get_or_create(
+                user_id=user.id,
+                role_id=self.roles[spec["login_role"]].id,
+            )
+            if spec["membership_role"] == "owner":
+                self.demo_admin = user
 
     def _seed_demo(self):
         self.stdout.write("Seeding demo business data...")
@@ -295,7 +200,7 @@ class Command(BaseCommand):
             },
         )
 
-        admin = User.objects.filter(email="admin@sora.com").first()
+        admin = self.demo_admin
 
         categories = {}
         for code, name, description in [
@@ -308,7 +213,7 @@ class Command(BaseCommand):
                     "category_name": name,
                     "description": description,
                     "status": "active",
-                    "created_by": admin.id if admin else 1,
+                    "created_by": admin.id,
                     "created_at": now,
                 },
             )
@@ -344,7 +249,7 @@ class Command(BaseCommand):
                     "city": city,
                     "country": "Kenya",
                     "status": "active",
-                    "created_by": admin.id if admin else None,
+                    "created_by": admin.id,
                     "created_at": now,
                 },
             )
@@ -377,10 +282,9 @@ class Command(BaseCommand):
                 category_id=category.id
             )
 
-        admin = User.objects.filter(email="admin@sora.com").first()
         self._seed_accounts(now, admin)
         client = Client.objects.filter(client_code="CLI-0001").first()
-        if admin and client:
+        if client:
             quote, created = Quote.objects.get_or_create(
                 quote_number="QUO-DEMO-0001",
                 defaults={
@@ -428,7 +332,7 @@ class Command(BaseCommand):
                 job_title=spec["login_role"].replace("_", " ").title(),
                 country="Kenya",
                 status="active",
-                created_by=admin.id if admin else user.id,
+                created_by=admin.id,
                 created_at=now,
                 updated_at=now,
             )
@@ -474,7 +378,7 @@ class Command(BaseCommand):
                     "account_type": account_type,
                     "normal_balance": normal,
                     "status": "active",
-                    "created_by": admin.id if admin else 1,
+                    "created_by": admin.id,
                     "created_at": now,
                 },
             )
@@ -529,10 +433,10 @@ class Command(BaseCommand):
                     "entry_date": entry_date,
                     "description": description,
                     "status": "posted",
-                    "created_by": admin.id if admin else 1,
+                    "created_by": admin.id,
                     "created_at": now,
                     "posted_at": now,
-                    "posted_by": admin.id if admin else 1,
+                    "posted_by": admin.id,
                 },
             )
             if not created:

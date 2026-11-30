@@ -295,6 +295,7 @@ class PosRefund(TenantScopedModel):
     )
     method = models.CharField(max_length=32)
     reference = models.CharField(max_length=120, blank=True)
+    idempotency_key = models.CharField(max_length=64, blank=True, default="")
     reason = models.CharField(max_length=250, blank=True)
     subtotal = models.DecimalField(max_digits=15, decimal_places=2, default=ZERO)
     discount_amount = models.DecimalField(max_digits=15, decimal_places=2, default=ZERO)
@@ -307,6 +308,13 @@ class PosRefund(TenantScopedModel):
         db_table = "pos_refunds"
         unique_together = (("tenant", "refund_number"),)
         ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "idempotency_key"],
+                condition=~models.Q(idempotency_key=""),
+                name="uniq_pos_refund_idempotency_key",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.refund_number} · {self.total_amount}"

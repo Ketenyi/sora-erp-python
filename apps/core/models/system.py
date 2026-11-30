@@ -160,10 +160,14 @@ class Permission(models.Model):
         return f"Permission {self.pk}"
 
 
-class Role(models.Model):
-    """Legacy table: roles"""
+class Role(TenantScopedModel):
+    """Workspace-owned role definition.
+
+    Role names are only unique inside a workspace. The permission catalogue
+    remains global, but every role and every assignment is tenant-scoped.
+    """
     id = models.AutoField(primary_key=True)
-    name = models.CharField(max_length=50, unique=True)
+    name = models.CharField(max_length=50)
     display_name = models.CharField(max_length=100)
     description = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField()
@@ -171,41 +175,47 @@ class Role(models.Model):
 
     class Meta:
         db_table = "roles"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "name"],
+                name="uniq_role_tenant_name",
+            )
+        ]
 
     def __str__(self):
-        return f"Role {self.pk}"
+        return self.name
 
 
-class RolePermission(models.Model):
-    """Legacy table: role_permissions"""
+class RolePermission(TenantScopedModel):
+    """Permission attached to a workspace role."""
     id = models.AutoField(primary_key=True)
     role_id = models.IntegerField()
     permission_id = models.IntegerField(db_index=True)
 
     class Meta:
         db_table = "role_permissions"
-        unique_together = (('role_id', 'permission_id'),)
+        unique_together = (("tenant", "role_id", "permission_id"),)
 
     def __str__(self):
         return f"RolePermission {self.pk}"
 
 
-class UserRole(models.Model):
-    """Legacy table: user_roles"""
+class UserRole(TenantScopedModel):
+    """Role assigned to a user in one workspace."""
     id = models.AutoField(primary_key=True)
     user_id = models.IntegerField()
     role_id = models.IntegerField(db_index=True)
 
     class Meta:
         db_table = "user_roles"
-        unique_together = (('user_id', 'role_id'),)
+        unique_together = (("tenant", "user_id", "role_id"),)
 
     def __str__(self):
         return f"UserRole {self.pk}"
 
 
-class UserPermission(models.Model):
-    """Legacy table: user_permissions"""
+class UserPermission(TenantScopedModel):
+    """Permission override for a user in one workspace."""
     id = models.AutoField(primary_key=True)
     user_id = models.IntegerField()
     permission_id = models.IntegerField(db_index=True)
@@ -213,14 +223,14 @@ class UserPermission(models.Model):
 
     class Meta:
         db_table = "user_permissions"
-        unique_together = (('user_id', 'permission_id'),)
+        unique_together = (("tenant", "user_id", "permission_id"),)
 
     def __str__(self):
         return f"UserPermission {self.pk}"
 
 
-class UserModuleRole(models.Model):
-    """Legacy table: user_module_roles"""
+class UserModuleRole(TenantScopedModel):
+    """Module-specific role for a user in one workspace."""
     id = models.AutoField(primary_key=True)
     user_id = models.IntegerField()
     module_name = models.CharField(max_length=50)
@@ -230,7 +240,7 @@ class UserModuleRole(models.Model):
 
     class Meta:
         db_table = "user_module_roles"
-        unique_together = (('user_id', 'module_name', 'role_name'),)
+        unique_together = (("tenant", "user_id", "module_name", "role_name"),)
 
     def __str__(self):
         return f"UserModuleRole {self.pk}"
@@ -294,7 +304,7 @@ class SsoSetting(models.Model):
     provider = models.CharField(max_length=50)
     enabled = models.SmallIntegerField(null=True, default=0)
     client_id = models.CharField(max_length=255, null=True, blank=True)
-    client_secret = models.CharField(max_length=255, null=True, blank=True)
+    client_secret = models.TextField(null=True, blank=True)
     redirect_uri = models.CharField(max_length=255, null=True, blank=True)
     additional_config = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -306,6 +316,15 @@ class SsoSetting(models.Model):
     def __str__(self):
         return f"SsoSetting {self.pk}"
 
+    def save(self, *args, **kwargs):
+        if self.client_secret:
+            self.client_secret = encrypt_secret(self.client_secret)
+        super().save(*args, **kwargs)
+
+    @property
+    def client_secret_plain(self) -> str:
+        return decrypt_secret(self.client_secret or "")
+
 
 class ApiKey(models.Model):
     """Legacy table: api_keys"""
@@ -313,7 +332,7 @@ class ApiKey(models.Model):
     user_id = models.IntegerField(db_index=True)
     name = models.CharField(max_length=100)
     api_key = models.CharField(max_length=64, unique=True)
-    api_secret = models.CharField(max_length=255, null=True, blank=True)
+    api_secret = models.TextField(null=True, blank=True)
     permissions = models.TextField(null=True, blank=True)
     last_used = models.DateTimeField(null=True)
     expires_at = models.DateTimeField(null=True)
@@ -326,6 +345,15 @@ class ApiKey(models.Model):
     def __str__(self):
         return f"ApiKey {self.pk}"
 
+    def save(self, *args, **kwargs):
+        if self.api_secret:
+            self.api_secret = encrypt_secret(self.api_secret)
+        super().save(*args, **kwargs)
+
+    @property
+    def api_secret_plain(self) -> str:
+        return decrypt_secret(self.api_secret or "")
+
 
 class Webhook(models.Model):
     """Legacy table: webhooks"""
@@ -333,7 +361,7 @@ class Webhook(models.Model):
     name = models.CharField(max_length=100)
     event_type = models.CharField(max_length=100, db_index=True)
     url = models.CharField(max_length=500)
-    secret = models.CharField(max_length=255, null=True, blank=True)
+    secret = models.TextField(null=True, blank=True)
     status = models.CharField(max_length=8, choices=[('active', 'Active'), ('inactive', 'Inactive')], null=True, blank=True, default='active')
     created_at = models.DateTimeField(null=True)
 
@@ -342,6 +370,15 @@ class Webhook(models.Model):
 
     def __str__(self):
         return f"Webhook {self.pk}"
+
+    def save(self, *args, **kwargs):
+        if self.secret:
+            self.secret = encrypt_secret(self.secret)
+        super().save(*args, **kwargs)
+
+    @property
+    def secret_plain(self) -> str:
+        return decrypt_secret(self.secret or "")
 
 
 class WebhookLog(models.Model):
@@ -490,7 +527,7 @@ class UserSession(models.Model):
     """Legacy table: user_sessions"""
     id = models.AutoField(primary_key=True)
     user_id = models.IntegerField(db_index=True)
-    session_token = models.CharField(max_length=255, unique=True)
+    session_token = models.TextField(unique=True)
     ip_address = models.CharField(max_length=45, null=True, blank=True)
     user_agent = models.TextField(null=True, blank=True)
     last_activity = models.DateTimeField(default=timezone.now)
@@ -501,6 +538,15 @@ class UserSession(models.Model):
 
     def __str__(self):
         return f"UserSession {self.pk}"
+
+    def save(self, *args, **kwargs):
+        if self.session_token:
+            self.session_token = encrypt_secret(self.session_token)
+        super().save(*args, **kwargs)
+
+    @property
+    def session_token_plain(self) -> str:
+        return decrypt_secret(self.session_token or "")
 
 
 class UserCompany(models.Model):

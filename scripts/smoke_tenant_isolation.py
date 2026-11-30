@@ -11,8 +11,11 @@ from datetime import timedelta
 
 import django
 
+from scripts.smoke_guard import require_smoke_context, runtime_password
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
 
 from django.db import transaction
 from django.test import Client as TestClient
@@ -22,12 +25,10 @@ from apps.core.models import Client, Project, ProjectMagicLink, User
 from apps.core.tenancy import (
     TenantContextRequired,
     all_tenants_context,
-    default_tenant,
     tenant_context,
 )
 from apps.core.services import next_code
 from apps.project_management.services import issue_magic_link, resolve_magic_link
-from apps.saas.models import Tenant
 from apps.saas.services import provision_tenant
 
 results = []
@@ -53,14 +54,14 @@ def raises_required(label, callback):
 stamp = uuid.uuid4().hex[:8]
 now = timezone.now()
 today = timezone.localdate()
-demo = default_tenant()
-assert demo is not None, "Demo workspace missing; run migrations first."
+demo = tenant
 
 with transaction.atomic():
+    other_password = runtime_password()
     provisioned = provision_tenant(
         company_name=f"Isolation Test {stamp}",
         admin_email=f"owner-{stamp}@isolation.test",
-        password="Isolation123!",
+        password=other_password,
         first_name="Iso",
         last_name="Owner",
         module_codes=["SORA_PROJECTS"],
@@ -194,7 +195,7 @@ with transaction.atomic():
     check("public_approval_hides_demo_project", DEMO_MARKER not in approval_text)
 
     owner = TestClient(headers={"host": "localhost"})
-    owner.force_login(other_user)
+    assert owner.login(email=other_user.email, password=other_password)
     portfolio = owner.get("/projects/portfolio")
     portfolio_text = portfolio.content.decode("utf-8", "replace")
     check("tenant_portfolio_ok", portfolio.status_code == 200, portfolio.status_code)
@@ -207,9 +208,8 @@ with transaction.atomic():
         demo_detail.status_code,
     )
 
-    demo_user = User.objects.get(pk=1)
     demo_client_http = TestClient(headers={"host": "localhost"})
-    demo_client_http.force_login(demo_user)
+    assert demo_client_http.login(email=email, password=password)
     session = demo_client_http.session
     session["sora_tenant_id"] = other.id
     session.save()

@@ -2,26 +2,34 @@ import os
 
 import django
 
+from scripts.smoke_guard import (
+    require_smoke_context,
+    runtime_password,
+    secondary_credential,
+)
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
+sales_email, sales_password = secondary_credential("sales")
+manager_email, manager_password = secondary_credential("manager")
 
 from django.contrib.auth.hashers import make_password
 from django.db import transaction
 from django.test import Client as TestClient
 
 from apps.core.models import ModuleAccessGrant, Project, User
-from apps.core.tenancy import default_tenant, set_current_tenant
+from apps.core.tenancy import set_current_tenant
 from apps.saas.models import TenantMembership
 
-tenant = default_tenant()
 set_current_tenant(tenant)
 
 failures = []
 
 
-def session(user):
+def session(login_email, login_password):
     client = TestClient(headers={"host": "localhost"})
-    client.force_login(user)
+    assert client.login(email=login_email, password=login_password), login_email
     return client
 
 
@@ -40,13 +48,14 @@ def check(label, actual, wanted=True):
     print(f"{'OK ' if ok else 'FAIL'} {label}" + ("" if ok else f"  ({actual!r})"))
 
 
-admin = User.objects.get(pk=1)
+grant_password = runtime_password()
+ppm_password = runtime_password()
 
 with transaction.atomic():
     grant_user = User.objects.create(
         username="smoke_grant_viewer",
         email="smoke.grant.viewer@example.com",
-        password=make_password("SmokeGrants123!"),
+        password=make_password(grant_password),
         first_name="Grant",
         last_name="Viewer",
         role=None,
@@ -55,7 +64,7 @@ with transaction.atomic():
     ppm_user = User.objects.create(
         username="smoke_grant_ppm",
         email="smoke.grant.ppm@example.com",
-        password=make_password("SmokeGrants123!"),
+        password=make_password(ppm_password),
         first_name="Ppm",
         last_name="Manager",
         role=None,
@@ -64,9 +73,9 @@ with transaction.atomic():
     for user in (grant_user, ppm_user):
         TenantMembership.objects.create(tenant=tenant, user=user, role="member")
 
-    admin_client = session(admin)
-    viewer = session(grant_user)
-    ppm = session(ppm_user)
+    admin_client = session(email, password)
+    viewer = session(grant_user.email, grant_password)
+    ppm = session(ppm_user.email, ppm_password)
 
     access_page = expect(
         "admin opens module access", admin_client.get("/settings/access"), 200
@@ -224,10 +233,10 @@ with transaction.atomic():
     )
     expect("ppm loses project access", ppm.get("/projects/portfolio"), 403)
 
-    expect("legacy sales keeps module", session(User.objects.get(pk=2)).get("/sales/quotes"), 200)
+    expect("legacy sales keeps module", session(sales_email, sales_password).get("/sales/quotes"), 200)
     expect(
         "legacy manager keeps projects",
-        session(User.objects.get(pk=5)).get("/projects/portfolio"),
+        session(manager_email, manager_password).get("/projects/portfolio"),
         200,
     )
 

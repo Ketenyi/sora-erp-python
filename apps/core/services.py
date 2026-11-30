@@ -5,10 +5,88 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
-from django.db import connection
+from django.db import connection, transaction
 from django.utils import timezone
 
-from apps.core.tenancy import ALL_TENANTS, current_tenant
+from apps.core.crypto import encrypt_secret
+from apps.core.tenancy import ALL_TENANTS, current_tenant, tenant_context
+
+
+COMPANY_SECRET_KEYS = frozenset(
+    {
+        "openai_api_key",
+        "zoho_client_secret",
+        "zoho_refresh_token",
+        "mail_password",
+        "etims_api_secret",
+        "etims_cmc_key",
+        "turnstile_secret_key",
+        "apple_wallet_certificate_password",
+        "apple_wallet_certificate",
+        "apple_wallet_wwdr_certificate",
+        "google_wallet_private_key",
+    }
+)
+
+RBAC_MODULES = ("hr", "sales", "accounts", "inventory", "purchasing", "crm", "reports", "settings")
+RBAC_ACTIONS = ("view", "create", "edit", "delete", "approve", "export", "manage")
+RBAC_ROLE_DEFINITIONS = {
+    "admin": ("Administrator", "Full system access"),
+    "sales_admin": ("Sales Manager", "Sales and CRM oversight"),
+    "sales_rep": ("Sales Representative", "Own quotes and clients"),
+    "accounts_admin": ("Accounts Administrator", "Finance and invoicing"),
+    "hr_admin": ("HR Administrator", "Human resources management"),
+    "hr_viewer": ("HR Viewer", "Read-only HR access"),
+    "inventory_admin": ("Inventory Administrator", "Stock and warehouses"),
+    "inventory_clerk": ("Inventory Clerk", "Stock movements and counting"),
+    "procurement_admin": ("Procurement Administrator", "Purchasing and suppliers"),
+    "crm_admin": ("CRM Administrator", "Clients and vendors"),
+    "crm_rep": ("CRM Representative", "Client relationship management"),
+    "viewer": ("Viewer", "Read-only access across modules"),
+    "employee": ("Employee", "HR self-service"),
+}
+RBAC_ROLE_PERMISSIONS = {
+    "admin": {module: set(RBAC_ACTIONS) for module in RBAC_MODULES},
+    "sales_admin": {
+        "sales": {"view", "create", "edit", "delete", "approve", "export"},
+        "crm": {"view", "create", "edit", "delete", "export"},
+        "reports": {"view", "export"},
+    },
+    "sales_rep": {
+        "sales": {"view", "create", "edit", "export"},
+        "crm": {"view", "create", "edit"},
+    },
+    "accounts_admin": {
+        "accounts": {"view", "create", "edit", "delete", "approve", "export", "manage"},
+        "sales": {"view", "export"},
+        "purchasing": {"view", "export"},
+        "reports": {"view", "export"},
+    },
+    "hr_admin": {
+        "hr": {"view", "create", "edit", "delete", "approve", "export", "manage"},
+        "reports": {"view", "export"},
+    },
+    "hr_viewer": {"hr": {"view", "export"}},
+    "inventory_admin": {
+        "inventory": {"view", "create", "edit", "delete", "export", "manage"},
+        "purchasing": {"view"},
+        "reports": {"view", "export"},
+    },
+    "inventory_clerk": {"inventory": {"view", "create", "edit", "export"}},
+    "procurement_admin": {
+        "purchasing": {"view", "create", "edit", "delete", "approve", "export", "manage"},
+        "inventory": {"view"},
+        "accounts": {"view"},
+        "reports": {"view", "export"},
+    },
+    "crm_admin": {
+        "crm": {"view", "create", "edit", "delete", "export"},
+        "sales": {"view", "create", "edit"},
+    },
+    "crm_rep": {"crm": {"view", "create", "edit"}},
+    "viewer": {module: {"view", "export"} for module in RBAC_MODULES},
+    "employee": {"hr": {"view"}},
+}
 
 
 def _settings_tenant():
@@ -41,10 +119,11 @@ def save_company_settings(mapping: dict[str, str], *, tenant="current") -> None:
 
     target = _settings_tenant() if tenant == "current" else tenant
     for key, value in mapping.items():
+        stored_value = encrypt_secret(value) if key in COMPANY_SECRET_KEYS else value
         CompanySetting.objects.update_or_create(
             tenant=target,
             setting_key=key,
-            defaults={"setting_value": value},
+            defaults={"setting_value": stored_value},
         )
 
 
@@ -86,6 +165,56 @@ def provision_company_settings(tenant) -> None:
             setting_key=key,
             defaults={"setting_value": value},
         )
+
+
+def provision_rbac_catalog() -> dict[tuple[str, str], object]:
+    """Ensure the global permission reference catalogue exists."""
+    from apps.core.models import Permission
+
+    permissions = {}
+    for module in RBAC_MODULES:
+        for action in RBAC_ACTIONS:
+            permission, _ = Permission.objects.get_or_create(
+                module=module,
+                action=action,
+                defaults={
+                    "name": f"{action.title()} {module}",
+                    "description": f"Allows {action} on {module}",
+                },
+            )
+            permissions[(module, action)] = permission
+    return permissions
+
+
+@transaction.atomic
+def provision_tenant_rbac(tenant) -> dict[str, object]:
+    """Create the default role catalogue inside one workspace, idempotently."""
+    from apps.core.models import Role, RolePermission
+
+    permissions = provision_rbac_catalog()
+    now = timezone.now()
+    roles = {}
+    with tenant_context(tenant):
+        for name, (display_name, description) in RBAC_ROLE_DEFINITIONS.items():
+            role, _ = Role.objects.get_or_create(
+                name=name,
+                defaults={
+                    "display_name": display_name,
+                    "description": description,
+                    "created_at": now,
+                    "updated_at": now,
+                },
+            )
+            roles[name] = role
+        for role_name, module_actions in RBAC_ROLE_PERMISSIONS.items():
+            role = roles[role_name]
+            for module, actions in module_actions.items():
+                for action in actions:
+                    RolePermission.objects.get_or_create(
+                        role_id=role.id,
+                        permission_id=permissions[(module, action)].id,
+                    )
+    return roles
 
 
 def get_currency_symbol(settings: dict | None = None) -> str:
@@ -190,7 +319,7 @@ def next_sequence(prefix: str, table: str, column: str) -> str:
     """
     today = timezone.localdate()
     scope = _sequence_scope()
-    key = f"{prefix}:{today:%Y%m%d}"
+    key = f"sequence:{table}:{column}:{prefix}:{today:%Y%m%d}"
     tenant = current_tenant()
     like = f"{prefix}-{today:%Y%m%d}-%"
 
@@ -231,7 +360,9 @@ def next_code(prefix: str, table: str, column: str, width: int = 4) -> str:
                 highest = max(highest, int(suffix))
         return highest + 1
 
-    number = _increment_counter(scope, f"code:{prefix}", seed)
+    number = _increment_counter(
+        scope, f"code:{table}:{column}:{prefix}", seed
+    )
     return f"{prefix}-{number:0{width}d}"
 
 

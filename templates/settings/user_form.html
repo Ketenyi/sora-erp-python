@@ -22,7 +22,7 @@
                         <div class="form-group"><label>Username *</label>{{ form.username }}{{ form.username.errors }}</div>
                         <div class="form-group"><label>Email *</label>{{ form.email }}{{ form.email.errors }}</div>
                         <div class="form-group"><label>Password {% if not user_obj %}*{% endif %}</label>{{ form.password }}{{ form.password.errors }}<small class="info">{{ form.password.help_text }}</small></div>
-                        <div class="form-group"><label>Primary role</label>{{ form.role }}{{ form.role.errors }}</div>
+                        <div class="form-group"><label>{% if tenant_scoped %}Workspace role{% else %}Primary role{% endif %}</label>{% if tenant_scoped %}{{ form.membership_role }}{{ form.membership_role.errors }}{% else %}{{ form.role }}{{ form.role.errors }}{% endif %}</div>
                         <div class="form-group"><label>{% if tenant_scoped %}Workspace access{% else %}Status{% endif %}</label>{% if tenant_scoped %}{{ form.membership_status }}{{ form.membership_status.errors }}{% else %}{{ form.status }}{{ form.status.errors }}{% endif %}</div>
                     </div>
                 </div>

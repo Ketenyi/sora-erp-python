@@ -9,6 +9,7 @@ from django import forms
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.core.crypto import encrypt_secret
 from apps.saas.models import (
     ANNOUNCEMENT_AUDIENCES,
     ANNOUNCEMENT_LEVELS,
@@ -496,7 +497,7 @@ class PlatformSettingsForm(SoraFormMixin, forms.Form):
             elif row.value_type == "secret":
                 if not value:
                     continue
-                row.value = value
+                row.value = encrypt_secret(value)
             else:
                 row.value = "" if value is None else str(value)
             row.updated_by = actor

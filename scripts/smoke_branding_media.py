@@ -5,8 +5,11 @@ import time
 
 import django
 
+from scripts.smoke_guard import require_smoke_context, runtime_password
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
@@ -14,7 +17,7 @@ from django.test import Client as TestClient
 
 from apps.core.models import CompanySetting
 from apps.core.services import get_company_settings
-from apps.core.tenancy import default_tenant, tenant_context
+from apps.core.tenancy import tenant_context
 from apps.saas.services import provision_tenant
 
 failures = []
@@ -33,8 +36,7 @@ def check(label, condition, detail=""):
 
 
 client = TestClient(headers={"host": "localhost"})
-assert client.login(email="admin@sora.com", password="admin123")
-tenant = default_tenant()
+assert client.login(email=email, password=password)
 uploaded_path = ""
 
 try:
@@ -146,10 +148,11 @@ try:
             f"{response.status_code} {response.get('Location')}",
         )
 
+        other_password = runtime_password()
         result = provision_tenant(
             company_name="Other Workspace Ltd",
             admin_email="other-owner@example.com",
-            password="OtherPass!234",
+            password=other_password,
             first_name="Other",
             last_name="Owner",
             module_codes=["SORA_PROJECTS"],
@@ -163,7 +166,7 @@ try:
             other_settings.get("company_name"),
         )
         other_client = TestClient(headers={"host": "localhost"})
-        assert other_client.login(email="other-owner@example.com", password="OtherPass!234")
+        assert other_client.login(email="other-owner@example.com", password=other_password)
         response = other_client.get(uploaded_path)
         check("cross-tenant media denied", response.status_code == 404, response.status_code)
         response = other_client.get(f"/uploads/tenants/{other.id}/branding/missing.png")

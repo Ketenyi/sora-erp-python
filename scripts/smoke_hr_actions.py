@@ -1,8 +1,13 @@
 import os
 import django
 
+from scripts.smoke_guard import require_smoke_context, secondary_credential
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
+manager_email, manager_password = secondary_credential("manager")
+employee_email, employee_password = secondary_credential("employee")
 
 from datetime import timedelta
 
@@ -29,9 +34,9 @@ from apps.core.models import (
     User,
     WellnessCheckin,
 )
-from apps.core.tenancy import default_tenant, set_current_tenant
+from apps.core.tenancy import set_current_tenant
 
-set_current_tenant(default_tenant())
+set_current_tenant(tenant)
 
 
 def login(email, password):
@@ -50,9 +55,9 @@ stale.delete()
 WellnessCheckin.objects.filter(employee_id=brian.id, checkin_date=today).delete()
 Attendance.objects.filter(employee_id=brian.id, date=today).delete()
 
-mgr = login("manager@sora.com", "manager123")
-admin = login("admin@sora.com", "admin123")
-bc = login("brian.otieno@sora.com", "employee123")
+mgr = login(manager_email, manager_password)
+admin = login(email, password)
+bc = login(employee_email, employee_password)
 annual = LeaveType.objects.get(leave_code="ANN")
 
 start = today + timedelta(days=30)

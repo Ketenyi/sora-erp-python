@@ -9,9 +9,15 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from apps.core.models import Client, Product, ProductCategory, User
+from apps.core.management.helpers import (
+    active_workspace_admin,
+    add_tenant_argument,
+    require_demo_workspace,
+    resolve_tenant,
+)
+from apps.core.models import Client, Product, ProductCategory
 from apps.core.services import next_sequence
-from apps.core.tenancy import default_tenant, tenant_context
+from apps.core.tenancy import tenant_context
 from apps.pos.models import PosSession
 from apps.pos.services import create_sale, money, session_summary
 from apps.saas.models import SaasModule, TenantModule
@@ -151,24 +157,25 @@ SHIFTS = [
 class Command(BaseCommand):
     help = "Create POS retail products, closed demo shifts and an open till for admin."
 
-    def handle(self, *args, **options):
-        tenant = default_tenant()
-        if tenant is None:
-            raise CommandError("No workspace exists. Apply migrations before seeding.")
-        admin = User.objects.filter(email="admin@sora.com").first()
-        if admin is None:
-            raise CommandError("Demo admin (admin@sora.com) was not found. Seed users first.")
+    def add_arguments(self, parser):
+        add_tenant_argument(parser)
 
+    def handle(self, *args, **options):
+        tenant = resolve_tenant(options["tenant"])
+        require_demo_workspace(tenant)
         module = SaasModule.objects.filter(code="SORA_POS").first()
-        if module is not None and not module.is_available:
-            module.is_available = True
-            module.save(update_fields=["is_available"])
-        if module is not None:
-            TenantModule.objects.get_or_create(
-                tenant=tenant,
-                module=module,
-                defaults={"is_enabled": True, "source": "manual", "note": "Demo showcase"},
-            )
+        if module is None:
+            raise CommandError("The SORA_POS catalogue entry is missing.")
+        if not module.is_available:
+            raise CommandError("The SORA_POS catalogue entry is unavailable.")
+        admin = active_workspace_admin(tenant)
+        if admin is None:
+            raise CommandError("The selected workspace has no active owner or admin.")
+        TenantModule.objects.get_or_create(
+            tenant=tenant,
+            module=module,
+            defaults={"is_enabled": True, "source": "manual", "note": "Demo showcase"},
+        )
 
         with tenant_context(tenant):
             with transaction.atomic():
@@ -340,4 +347,5 @@ class Command(BaseCommand):
             customer_name=client.company_name if client else "",
             notes=spec.get("note", ""),
             sold_at=sold_at,
+            client_reference=f"SEED-{session.pk}-{sold_at:%Y%m%d%H%M%S%f}",
         )

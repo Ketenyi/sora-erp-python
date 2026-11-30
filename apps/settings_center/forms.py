@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from django import forms
+from django.db import transaction
 from django.utils import timezone
 
 from apps.core.access_catalog import MODULE_CATALOG, submodule_choices
@@ -227,12 +228,17 @@ class UserForm(SettingsFormMixin, forms.ModelForm):
         required=False,
         label="Roles",
         widget=forms.CheckboxSelectMultiple,
-        help_text="Roles drive module permissions. The primary role above is the legacy access level.",
+        help_text="Roles drive module permissions inside this workspace.",
     )
     membership_status = forms.ChoiceField(
         choices=TenantMembership._meta.get_field("status").choices,
         required=True,
         label="Workspace access",
+    )
+    membership_role = forms.ChoiceField(
+        choices=TenantMembership._meta.get_field("role").choices,
+        required=True,
+        label="Workspace role",
     )
 
     class Meta:
@@ -250,14 +256,20 @@ class UserForm(SettingsFormMixin, forms.ModelForm):
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
+        self.tenant_scoped = tenant_scoped
         if tenant_scoped:
             self.fields.pop("status")
+            self.fields.pop("role")
             self.fields["membership_status"].initial = (
                 membership.status if membership else "active"
             )
+            self.fields["membership_role"].initial = (
+                membership.role if membership else "member"
+            )
         else:
             self.fields.pop("membership_status")
-        if role_choices is not None:
+            self.fields.pop("membership_role")
+        if role_choices is not None and "role" in self.fields:
             choices = list(role_choices)
             current_role = self.instance.role if self.instance and self.instance.pk else ""
             if current_role and current_role not in {value for value, _label in choices}:
@@ -285,6 +297,7 @@ class UserForm(SettingsFormMixin, forms.ModelForm):
             raise forms.ValidationError("Use at least 6 characters.")
         return password
 
+    @transaction.atomic
     def save(self, commit=True):
         user = super().save(commit=False)
         password = self.cleaned_data.get("password")
@@ -293,7 +306,7 @@ class UserForm(SettingsFormMixin, forms.ModelForm):
         if commit:
             user.save()
         roles = self.cleaned_data.get("system_roles")
-        if roles is not None:
+        if self.tenant_scoped and user.pk and roles is not None:
             assigned_roles = UserRole.objects.filter(user_id=user.id)
             if self.fields["system_roles"].queryset is not None:
                 allowed_role_ids = self.fields["system_roles"].queryset.values_list(
@@ -351,6 +364,11 @@ class RoleForm(SettingsFormMixin, forms.ModelForm):
         name = (self.cleaned_data.get("name") or "").strip().lower()
         if not re.match(r"^[a-z][a-z0-9_]*$", name):
             raise forms.ValidationError("Use lowercase letters, digits and underscores, starting with a letter.")
+        duplicates = Role.objects.filter(name=name)
+        if self.instance.pk:
+            duplicates = duplicates.exclude(pk=self.instance.pk)
+        if duplicates.exists():
+            raise forms.ValidationError("This workspace already has a role with that name.")
         return name
 
     def clean_permissions(self):
@@ -361,6 +379,7 @@ class RoleForm(SettingsFormMixin, forms.ModelForm):
             )
         return permissions
 
+    @transaction.atomic
     def save(self, commit=True):
         role = super().save(commit=False)
         now = timezone.now()
@@ -372,8 +391,11 @@ class RoleForm(SettingsFormMixin, forms.ModelForm):
         if self.cleaned_data.get("permissions") is not None:
             role_permissions = RolePermission.objects.filter(role_id=role.id)
             if self.permission_modules is not None:
+                permission_ids = Permission.objects.filter(
+                    module__in=self.permission_modules
+                ).values_list("id", flat=True)
                 role_permissions = role_permissions.filter(
-                    permission__module__in=self.permission_modules
+                    permission_id__in=permission_ids
                 )
             role_permissions.delete()
             for permission in self.cleaned_data["permissions"]:
@@ -541,8 +563,8 @@ class PosSettingsForm(SettingsFormMixin, forms.Form):
     pos_cash_account = forms.CharField(
         required=False,
         max_length=20,
-        label="Default tender account",
-        help_text="Default 1000. Used when a tender has no specific account.",
+        label="Default cash account",
+        help_text="Default 1000. Used when a cash tender has no specific account.",
     )
 
     def __init__(self, *args, initial_settings=None, **kwargs):
@@ -574,8 +596,11 @@ class PosSettingsForm(SettingsFormMixin, forms.Form):
             return ""
         from apps.core.models import ChartOfAccount
 
-        if not ChartOfAccount.objects.filter(account_code=code).exists():
+        account = ChartOfAccount.objects.filter(account_code=code).first()
+        if account is None:
             raise forms.ValidationError(f"No chart account uses the code {code}.")
+        if account.status != "active":
+            raise forms.ValidationError(f"Chart account {code} is inactive.")
         return code
 
     def clean_pos_sales_account(self):
@@ -729,14 +754,27 @@ class PosPaymentMethodForm(SettingsFormMixin, forms.ModelForm):
             return ""
         from apps.core.models import ChartOfAccount
 
-        if not ChartOfAccount.objects.filter(account_code=code).exists():
+        account = ChartOfAccount.objects.filter(account_code=code).first()
+        if account is None:
             raise forms.ValidationError(f"No chart account uses the code {code}.")
+        if account.status != "active":
+            raise forms.ValidationError(f"Chart account {code} is inactive.")
         return code
 
     def clean(self):
         cleaned = super().clean()
         if cleaned.get("is_cash") and cleaned.get("is_credit"):
             self.add_error("is_credit", "A tender cannot be both cash and on-account.")
+        if (
+            cleaned.get("enabled")
+            and not cleaned.get("is_cash")
+            and not cleaned.get("is_credit")
+            and not (cleaned.get("account_code") or "").strip()
+        ):
+            self.add_error(
+                "account_code",
+                "An enabled non-cash tender requires a GL account code.",
+            )
         return cleaned
 
 

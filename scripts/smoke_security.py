@@ -12,8 +12,11 @@ from datetime import timedelta
 
 import django
 
+from scripts.smoke_guard import require_smoke_context, runtime_password
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, admin_email, admin_password = require_smoke_context()
 
 from django.db import transaction
 from django.test import Client as TestClient
@@ -23,7 +26,7 @@ from apps.core import views as core_views
 from apps.core.crypto import decrypt_secret
 from apps.core.models import LoginAttempt, RequestAudit, User, UserMFA
 from apps.core.security import _hotp
-from apps.saas.models import PlatformSetting, Tenant, TenantMembership
+from apps.saas.models import PlatformSetting, TenantMembership
 
 mails = []
 
@@ -80,9 +83,10 @@ def cleanup():
 
 cleanup()
 stamp = int(timezone.now().timestamp())
-password = "SmokeLock123!"
-new_password = "SmokeFresh456!"
-reset_password = "SmokeReset789!"
+password = runtime_password()
+new_password = runtime_password()
+reset_password = runtime_password()
+wrong_password = runtime_password()
 locked_email = f"security.locked.{stamp}@example.com"
 user_email = f"security.user.{stamp}@example.com"
 session_email = f"security.session.{stamp}@example.com"
@@ -105,11 +109,9 @@ with transaction.atomic():
         role="super_admin",
         is_platform_admin=True,
     )
-    workspace = Tenant.objects.filter(status="active").order_by("id").first()
-    if workspace:
-        TenantMembership.objects.create(
-            tenant=workspace, user=session_user, role="member", status="active"
-        )
+    TenantMembership.objects.create(
+        tenant=tenant, user=session_user, role="member", status="active"
+    )
 
     public = TestClient(headers={"host": "localhost"})
     client = TestClient(headers={"host": "localhost"})
@@ -118,11 +120,10 @@ with transaction.atomic():
     # ------------------------------------------------------------------
     # Login page: DB copy, no leaked demo credentials
     # ------------------------------------------------------------------
-    check("login_page", public.get("/login"), contains="Welcome back")
-    check(
+    login_page = check("login_page", public.get("/login"), contains="Welcome back")
+    expect(
         "login_no_demo_credentials",
-        public.get("/login"),
-        missing="admin123",
+        not re.search(r"(?i)admin\s*\d{3}", login_page.content.decode("utf-8", "replace")),
     )
     check(
         "login_no_plaintext_seed",
@@ -174,7 +175,7 @@ with transaction.atomic():
     # ------------------------------------------------------------------
     for attempt in range(5):
         response = client.post(
-            "/login", {"email": locked_email, "password": "WrongPass!123"}
+            "/login", {"email": locked_email, "password": wrong_password}
         )
         expect(f"invalid_login_{attempt + 1}", response.status_code == 200, response.status_code)
     blocked = client.post("/login", {"email": locked_email, "password": password})
@@ -185,7 +186,7 @@ with transaction.atomic():
     )
     expect(
         "passwords_never_logged",
-        not LoginAttempt.objects.filter(reason__icontains="WrongPass").exists(),
+        not LoginAttempt.objects.filter(reason__icontains=wrong_password).exists(),
     )
 
     # ------------------------------------------------------------------
@@ -416,7 +417,7 @@ with transaction.atomic():
     # Cloud security settings page
     # ------------------------------------------------------------------
     cloud = TestClient(headers={"host": "localhost"})
-    cloud.force_login(User.objects.get(email="admin@sora.com"))
+    assert cloud.login(email=admin_email, password=admin_password)
     check("cloud_security_settings", cloud.get("/cloud/settings/security/"), contains="Security")
 
     transaction.set_rollback(True)

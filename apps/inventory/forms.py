@@ -104,11 +104,18 @@ class ProductForm(StyledFormMixin, forms.ModelForm):
         model = Product
         fields = [
             "product_code", "barcode", "name", "description", "unit", "type",
-            "unit_price", "cost_price", "current_stock", "minimum_stock",
-            "maximum_stock", "reorder_level", "reorder_quantity", "tax_rate",
-            "status",
+            "unit_price", "cost_price", "minimum_stock", "maximum_stock",
+            "reorder_level", "reorder_quantity", "tax_rate", "status",
         ]
         widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance and self.instance.pk:
+            stock_field = self.fields["current_stock"]
+            stock_field.disabled = True
+            stock_field.label = "Current stock"
+            stock_field.help_text = "Use Stock Adjustments to change stock."
 
     def clean_barcode(self):
         barcode = (self.cleaned_data.get("barcode") or "").strip()
@@ -121,17 +128,6 @@ class ProductForm(StyledFormMixin, forms.ModelForm):
         return barcode
 
     def save(self, commit=True):
-        existing_code = None
-        existing_stock = None
-        if self.instance.pk:
-            existing = (
-                Product.objects.filter(pk=self.instance.pk)
-                .values("product_code", "current_stock")
-                .first()
-            )
-            if existing:
-                existing_code = existing["product_code"]
-                existing_stock = existing["current_stock"]
         product = super().save(commit=False)
         product.name = self.cleaned_data["name"]
         product.product_name = product.name
@@ -139,14 +135,12 @@ class ProductForm(StyledFormMixin, forms.ModelForm):
         product.category_id = category.id if category else None
         product.unit = self.cleaned_data.get("unit") or "pcs"
         product.cost_price = self.cleaned_data.get("cost_price") or Decimal("0")
-        if product.pk and "current_stock" not in self.data:
-            product.current_stock = existing_stock or Decimal("0")
-        else:
-            product.current_stock = self.cleaned_data.get("current_stock") or Decimal("0")
         product.reorder_level = self.cleaned_data.get("reorder_level") or Decimal("0")
-        product.stock = int(product.current_stock)
+        if not product.pk:
+            product.current_stock = self.cleaned_data.get("current_stock") or Decimal("0")
+            product.stock = int(product.current_stock)
         if not self.cleaned_data.get("product_code"):
-            product.product_code = existing_code or next_code(
+            product.product_code = product.product_code or next_code(
                 "PRD", "products", "product_code"
             )
         if commit:

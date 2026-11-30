@@ -7,8 +7,16 @@ import sys
 
 import django
 
+from scripts.smoke_guard import (  # noqa: E402
+    require_smoke_context,
+    runtime_password,
+    secondary_credential,
+)
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, EMAIL, PASSWORD = require_smoke_context()
+sales_email, sales_password = secondary_credential("sales")
 
 from django.test import Client as TestClient  # noqa: E402
 from django.utils import timezone  # noqa: E402
@@ -23,10 +31,7 @@ from apps.core.models import (  # noqa: E402
     SsoSetting,
     User,
 )
-from apps.core.tenancy import default_tenant, set_current_tenant  # noqa: E402
-
-PASSWORD = "admin123"
-EMAIL = "admin@sora.com"
+from apps.core.tenancy import set_current_tenant  # noqa: E402
 
 checks = 0
 failures: list[str] = []
@@ -57,7 +62,6 @@ def cleanup():
 
 
 def main():
-    tenant = default_tenant()
     set_current_tenant(tenant)
     cleanup()
     client = TestClient(headers={"host": "localhost"})
@@ -224,7 +228,7 @@ def main():
         check("sender update kept password", identity.smtp_password_plain == "identity-secret")
         check("sender update saved name", identity.from_name == "Velldot People")
         sales = TestClient(headers={"host": "localhost"})
-        login(sales, "sales@sora.com", "sales123")
+        login(sales, sales_email, sales_password)
         response = sales.get("/settings/email-identities")
         check("sales blocked from senders", response.status_code == 403, str(response.status_code))
         response = client.post(f"/settings/email-identities/delete/{identity.id}")
@@ -264,6 +268,7 @@ def main():
 
     print("User management")
     email = "settings-smoke@smoke.test"
+    fixture_password = runtime_password()
     response = client.post(
         "/settings/users/create",
         {
@@ -273,7 +278,7 @@ def main():
             "last_name": "Smoke",
             "role": "employee",
             "status": "active",
-            "password": "smokepass1",
+            "password": fixture_password,
             "system_roles": [],
         },
     )
@@ -281,7 +286,7 @@ def main():
     created = User.objects.filter(email=email).first()
     check("user created", created is not None)
     if created:
-        check("user password usable", created.check_password("smokepass1"))
+        check("user password usable", created.check_password(fixture_password))
         response = client.get(f"/settings/users/edit/{created.id}")
         check("edit user page", response.status_code == 200, str(response.status_code))
         response = client.post(f"/settings/users/delete/{created.id}")
@@ -354,7 +359,7 @@ def main():
 
     print("Non-admin access")
     sales = TestClient(headers={"host": "localhost"})
-    login(sales, "sales@sora.com", "sales123")
+    login(sales, sales_email, sales_password)
     response = sales.get("/settings/")
     check("sales denied settings", response.status_code == 403, str(response.status_code))
     response = sales.get("/admin/dashboard")

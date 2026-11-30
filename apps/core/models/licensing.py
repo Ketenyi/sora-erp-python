@@ -5,6 +5,8 @@ from decimal import Decimal
 from django.db import models
 from django.utils import timezone
 
+from apps.core.crypto import decrypt_secret, encrypt_secret
+
 
 class AdminUser(models.Model):
     """Legacy table: admin_users"""
@@ -55,7 +57,7 @@ class MasterCompany(models.Model):
     database_name = models.CharField(max_length=100, unique=True)
     database_host = models.CharField(max_length=255, null=True, blank=True, default='localhost')
     database_user = models.CharField(max_length=100, null=True, blank=True, default='root')
-    database_password = models.CharField(max_length=255, null=True, blank=True, default='')
+    database_password = models.TextField(null=True, blank=True, default="")
     status = models.CharField(max_length=9, choices=[('active', 'Active'), ('inactive', 'Inactive'), ('suspended', 'Suspended'), ('deleted', 'Deleted')], null=True, blank=True, default='active', db_index=True)
     created_by = models.IntegerField(null=True)
     created_at = models.DateTimeField(null=True, default=timezone.now)
@@ -80,6 +82,15 @@ class MasterCompany(models.Model):
     license_last_checked = models.DateTimeField(null=True)
     license_violations = models.IntegerField(null=True, default=0)
     license_status = models.CharField(max_length=9, choices=[('active', 'Active'), ('suspended', 'Suspended'), ('expired', 'Expired'), ('revoked', 'Revoked')], null=True, blank=True, default='active')
+
+    def save(self, *args, **kwargs):
+        if self.database_password:
+            self.database_password = encrypt_secret(self.database_password)
+        super().save(*args, **kwargs)
+
+    @property
+    def database_password_plain(self) -> str:
+        return decrypt_secret(self.database_password or "")
 
     class Meta:
         db_table = "master_companies"
@@ -299,7 +310,7 @@ class MobileSession(models.Model):
     user_id = models.IntegerField(db_index=True)
     device_id = models.CharField(max_length=255)
     device_name = models.CharField(max_length=255, null=True, blank=True)
-    push_token = models.CharField(max_length=255, null=True, blank=True)
+    push_token = models.TextField(null=True, blank=True)
     app_version = models.CharField(max_length=20, null=True, blank=True)
     last_active = models.DateTimeField(null=True)
     created_at = models.DateTimeField(null=True)
@@ -309,6 +320,15 @@ class MobileSession(models.Model):
 
     def __str__(self):
         return f"MobileSession {self.pk}"
+
+    def save(self, *args, **kwargs):
+        if self.push_token:
+            self.push_token = encrypt_secret(self.push_token)
+        super().save(*args, **kwargs)
+
+    @property
+    def push_token_plain(self) -> str:
+        return decrypt_secret(self.push_token or "")
 
 
 class OfflineSyncQueue(models.Model):

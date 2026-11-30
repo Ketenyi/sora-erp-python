@@ -25,6 +25,7 @@ from apps.core.models import (
 from apps.core.permissions import get_access, module_access_required
 from apps.core.services import next_code, parse_date
 from apps.core.ui import csv_response, paginate
+from apps.accounts.services import AccountingError, post_existing_entry
 from apps.accounts.forms import (
     AccountForm,
     BankAccountForm,
@@ -585,26 +586,11 @@ def journal_entry_post(request, pk):
         messages.error(request, "You do not have permission to post journal entries.")
         return redirect(f"/accounts/journal-entries/view/{pk}")
     entry = get_object_or_404(JournalEntry, pk=pk)
-    if entry.status != "draft":
-        messages.error(request, "Only draft entries can be posted.")
+    try:
+        post_existing_entry(entry, user_id=request.user.id)
+    except AccountingError as error:
+        messages.error(request, str(error))
         return redirect(f"/accounts/journal-entries/view/{entry.id}")
-    lines = list(JournalEntryLine.objects.filter(journal_entry_id=entry.id))
-    debit, credit = _line_totals(
-        [{"entry_type": line.entry_type, "amount": line.amount} for line in lines]
-    )
-    if not lines or debit != credit:
-        messages.error(request, "The entry is not balanced and cannot be posted.")
-        return redirect(f"/accounts/journal-entries/view/{entry.id}")
-    with transaction.atomic():
-        entry.status = "posted"
-        entry.posted_at = timezone.now()
-        entry.posted_by = request.user.id
-        entry.save(update_fields=["status", "posted_at", "posted_by"])
-        for line in lines:
-            account = ChartOfAccount.objects.get(pk=line.account_id)
-            delta = line.amount if line.entry_type == "debit" else -line.amount
-            account.current_balance = (account.current_balance or ZERO) + delta
-            account.save(update_fields=["current_balance"])
     messages.success(request, f"Journal entry {entry.entry_number} posted.")
     return redirect(f"/accounts/journal-entries/view/{entry.id}")
 

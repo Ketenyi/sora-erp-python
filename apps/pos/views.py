@@ -6,6 +6,7 @@ import base64
 import csv
 import io
 import json
+import uuid
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -16,6 +17,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
+from apps.accounts.services import AccountingError
 from apps.core.models import Client, EtimsSubmission, Product, ProductCategory, User
 from apps.core.permissions import get_access, module_access_required
 from apps.core.security import client_ip
@@ -314,7 +316,7 @@ def checkout(request):
     session_id = payload.get("session_id")
     if session_id:
         session = PosSession.objects.filter(
-            pk=session_id, status="open", opened_by=request.user.id
+            pk=session_id, opened_by=request.user.id
         ).first()
     else:
         session = _open_session_for(request.user)
@@ -348,7 +350,7 @@ def checkout(request):
             ip_address=ip_address,
             user_agent=user_agent,
         )
-    except PosError as error:
+    except (PosError, AccountingError) as error:
         return JsonResponse({"ok": False, "error": str(error)}, status=400)
 
     return JsonResponse(
@@ -524,7 +526,7 @@ def sale_void(request, sale_id):
             ip_address=ip_address,
             user_agent=user_agent,
         )
-    except PosError as error:
+    except (PosError, AccountingError) as error:
         messages.error(request, str(error))
     else:
         messages.success(request, f"Sale {sale.sale_number} voided and stock restored.")
@@ -561,27 +563,30 @@ def sale_refund(request, sale_id):
         )
         return redirect(f"/pos/sales/{sale.id}")
     rows = [row for row in refundable_items(sale) if row["refundable"]]
-    if not rows:
+    if not rows and request.method != "POST":
         messages.info(request, "There is nothing left to refund on this sale.")
         return redirect(f"/pos/sales/{sale.id}")
 
     if request.method == "POST":
+        refund_idempotency_key = (request.POST.get("idempotency_key") or "").strip()
         form = RefundForm(request.POST, methods=methods)
-        if not form.is_valid():
+        if not refund_idempotency_key:
+            messages.error(request, "Reload the refund form and try again.")
+        elif not form.is_valid():
             messages.error(request, "Choose a refund method and record the reason.")
         elif session is None:
             messages.error(request, "Open a till session before processing a refund.")
         else:
             items = []
-            for row in rows:
-                quantity = _parse_decimal(request.POST.get(f"qty_{row['item'].id}"))
+            for item in sale.items.order_by("pk"):
+                quantity = _parse_decimal(request.POST.get(f"qty_{item.id}"))
                 if quantity <= ZERO:
                     continue
                 items.append(
                     {
-                        "sale_item_id": row["item"].id,
+                        "sale_item_id": item.id,
                         "quantity": quantity,
-                        "restock": bool(request.POST.get(f"restock_{row['item'].id}")),
+                        "restock": bool(request.POST.get(f"restock_{item.id}")),
                     }
                 )
             ip_address, user_agent = _request_meta(request)
@@ -595,10 +600,11 @@ def sale_refund(request, sale_id):
                     reason=form.cleaned_data["reason"],
                     user_id=active.user_id,
                     operator=active,
+                    idempotency_key=refund_idempotency_key,
                     ip_address=ip_address,
                     user_agent=user_agent,
                 )
-            except PosError as error:
+            except (PosError, AccountingError) as error:
                 messages.error(request, str(error))
             else:
                 messages.success(
@@ -607,6 +613,7 @@ def sale_refund(request, sale_id):
                 )
                 return redirect(f"/pos/refunds/{refund.id}")
     else:
+        refund_idempotency_key = str(uuid.uuid4())
         form = RefundForm(methods=methods)
 
     return render(
@@ -619,6 +626,7 @@ def sale_refund(request, sale_id):
             "form": form,
             "session": session,
             "policy": pos_policy(),
+            "refund_idempotency_key": refund_idempotency_key,
         },
     )
 

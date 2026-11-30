@@ -22,6 +22,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from apps.core.crypto import decrypt_secret
 from apps.core.models import User
 from apps.core.services import save_company_settings
 from apps.core.ui import paginate
@@ -821,8 +822,7 @@ def billing_mpesa_status(request, pk):
 @csrf_exempt
 @require_POST
 def stripe_webhook(request):
-    settings_data = platform_settings()
-    secret = settings_data.get("stripe_webhook_secret") or ""
+    secret = decrypt_secret(platform_settings().get("stripe_webhook_secret") or "")
     signature = request.META.get("HTTP_STRIPE_SIGNATURE", "")
     if not secret:
         return JsonResponse({"error": "Stripe webhook secret is not configured."}, status=400)
