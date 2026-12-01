@@ -2,7 +2,7 @@
 
 import os
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
@@ -28,10 +28,9 @@ SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", DEV_SECRET)
 SORA_SECRET_ENCRYPTION_KEY = os.getenv("SORA_SECRET_ENCRYPTION_KEY", "")
 DEBUG = env_bool("DJANGO_DEBUG", False)
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]")
-# Custom tenant domains are validated by apps.saas.middleware.HostValidationMiddleware.
-# Django's static allowlist cannot know about customer hostnames, so the wildcard
-# is only enabled alongside that middleware (which rejects anything unknown).
-SORA_CUSTOM_DOMAINS = env_bool("SORA_CUSTOM_DOMAINS", True)
+# Custom tenant domains require an explicit opt-in. When enabled, the middleware
+# validates customer hosts because Django's static allowlist cannot enumerate them.
+SORA_CUSTOM_DOMAINS = env_bool("SORA_CUSTOM_DOMAINS", False)
 if SORA_CUSTOM_DOMAINS:
     ALLOWED_HOSTS = [*ALLOWED_HOSTS, "*"]
 TRUST_PROXY_HEADERS = env_bool("TRUST_PROXY_HEADERS", False)
@@ -47,6 +46,15 @@ if not DEBUG:
     if not SORA_SECRET_ENCRYPTION_KEY:
         raise ImproperlyConfigured(
             "SORA_SECRET_ENCRYPTION_KEY is required in production; it protects stored credentials."
+        )
+    if not os.getenv("DJANGO_ALLOWED_HOSTS", "").strip():
+        raise ImproperlyConfigured(
+            "DJANGO_ALLOWED_HOSTS must list the production hostname(s)."
+        )
+    if "*" in ALLOWED_HOSTS and not SORA_CUSTOM_DOMAINS:
+        raise ImproperlyConfigured(
+            "DJANGO_ALLOWED_HOSTS must not contain '*'; enable SORA_CUSTOM_DOMAINS "
+            "only when custom tenant domains are configured."
         )
 
 INSTALLED_APPS = [
@@ -125,6 +133,21 @@ def database_from_url(url: str) -> dict:
             "NAME": BASE_DIR / name,
         }
     if parsed.scheme in {"postgres", "postgresql"}:
+        query_options = parse_qs(parsed.query)
+        options = {
+            "connect_timeout": int(os.getenv("DB_CONNECT_TIMEOUT", "5")),
+        }
+        for option in (
+            "application_name",
+            "sslcert",
+            "sslkey",
+            "sslmode",
+            "sslrootcert",
+            "target_session_attrs",
+        ):
+            values = query_options.get(option)
+            if values:
+                options[option] = values[-1]
         return {
             "ENGINE": "django.db.backends.postgresql",
             "NAME": unquote(parsed.path.lstrip("/")) or "sora_erp",
@@ -133,9 +156,7 @@ def database_from_url(url: str) -> dict:
             "HOST": parsed.hostname or "127.0.0.1",
             "PORT": str(parsed.port or 5432),
             "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "60")),
-            "OPTIONS": {
-                "connect_timeout": int(os.getenv("DB_CONNECT_TIMEOUT", "5")),
-            },
+            "OPTIONS": options,
         }
     raise ValueError(f"Unsupported DATABASE_URL scheme: {parsed.scheme}")
 
@@ -145,6 +166,8 @@ DATABASES = {
         os.getenv("DATABASE_URL", "postgresql://sora:sora@127.0.0.1:5432/sora_erp")
     )
 }
+if not DEBUG and DATABASES["default"]["ENGINE"] != "django.db.backends.postgresql":
+    raise ImproperlyConfigured("Production deployments require PostgreSQL.")
 
 AUTH_USER_MODEL = "core.User"
 
@@ -162,7 +185,11 @@ USE_TZ = True
 
 STATIC_URL = "/static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
-STATIC_ROOT = BASE_DIR / "staticfiles"
+STATIC_ROOT = Path(
+    os.getenv("DJANGO_STATIC_ROOT", str(BASE_DIR / "staticfiles"))
+).expanduser()
+if not STATIC_ROOT.is_absolute():
+    STATIC_ROOT = BASE_DIR / STATIC_ROOT
 MEDIA_URL = "/uploads/"
 MEDIA_ROOT = BASE_DIR / "uploads"
 
@@ -182,6 +209,13 @@ CSRF_COOKIE_HTTPONLY = False
 CSRF_TRUSTED_ORIGINS = env_list(
     "CSRF_TRUSTED_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000"
 )
+if not DEBUG and (
+    not os.getenv("CSRF_TRUSTED_ORIGINS", "").strip()
+    or any(not origin.startswith("https://") for origin in CSRF_TRUSTED_ORIGINS)
+):
+    raise ImproperlyConfigured(
+        "CSRF_TRUSTED_ORIGINS must contain the HTTPS origin(s) for this deployment."
+    )
 
 MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 

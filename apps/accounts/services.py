@@ -113,11 +113,21 @@ def _validated_existing(
     """Reject a deterministic-number collision instead of silently accepting it."""
     expected = _aggregate_lines(cleaned)
     actual: dict[str, tuple[Decimal, Decimal]] = {}
-    lines = JournalEntryLine.objects.filter(journal_entry_id=entry.id).select_related(
-        "account"
-    )
+    lines = list(JournalEntryLine.objects.filter(journal_entry_id=entry.id))
+    accounts = {
+        account.id: account
+        for account in ChartOfAccount.objects.filter(
+            id__in={line.account_id for line in lines}
+        )
+    }
     for line in lines:
-        code = line.account.account_code
+        account = accounts.get(line.account_id)
+        if account is None:
+            raise AccountingError(
+                f"Journal entry {entry.entry_number} references a missing or "
+                "inaccessible account."
+            )
+        code = account.account_code
         debit, credit = actual.get(code, (ZERO, ZERO))
         if line.entry_type == "debit":
             debit += line.amount

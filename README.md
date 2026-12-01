@@ -169,6 +169,7 @@ sora-erp-python/
 - [docs/SETUP.md](docs/SETUP.md) — environment, database, seeding, troubleshooting
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — request flow, RBAC, module conventions
 - [docs/DATABASE.md](docs/DATABASE.md) — schema strategy, integrity, indexing and migration advice
+- [docs/CPANEL_DEPLOYMENT.md](docs/CPANEL_DEPLOYMENT.md) — clean release packaging and cPanel/Passenger staging runbook
 
 ## Known limitations
 
@@ -176,17 +177,23 @@ sora-erp-python/
 - Document numbers (`QUO-…`, `INV-…`) are generated with a `MAX()` scan. Concurrent requests can collide; see `docs/DATABASE.md` for the PostgreSQL sequence fix.
 - eTIMS, OpenAI, Zoho and SSO pages store and validate configuration but do not make live external API calls in this build.
 - Email supports SMTP save + test; transactional sending depends on configured templates and SMTP.
-- Development server only. For production use a WSGI server, `DEBUG=False`, a real secret, HTTPS, and collected static files.
+- The development server is for local use only. For production, use a WSGI
+  server, `DEBUG=False`, unique secrets, HTTPS, and collected static files;
+  see the cPanel/Passenger runbook for staging setup.
 
 ## Production checklist
 
 - Set `DJANGO_DEBUG=False`, a strong `DJANGO_SECRET_KEY`, `SORA_SECRET_ENCRYPTION_KEY`,
   and explicit `DJANGO_ALLOWED_HOSTS` in `.env`. Startup refuses to boot in
   production without the first two.
-- Run `manage.py collectstatic` and serve static files through nginx or WhiteNoise.
-- Run the app under Waitress/gunicorn with a reverse proxy. Set
+- Run `manage.py collectstatic` and serve `STATIC_ROOT` directly from a public
+  static-files directory. Keep the application root and private uploads outside
+  the public document root.
+- Use a supported WSGI server such as cPanel Passenger. Set
   `TRUST_PROXY_HEADERS=1` only when the proxy overwrites `X-Forwarded-For` and
   `X-Forwarded-Proto`.
+- Keep custom tenant domains disabled unless they are deliberately enabled and
+  verified; never use a wildcard host allowlist for ordinary staging.
 - Use a dedicated PostgreSQL role with least privilege; enable TLS and scheduled backups.
 - Schedule `manage.py purge_security_logs` to enforce the audit retention policy.
 - Require MFA for platform administrators under Cloud → Security, and review the

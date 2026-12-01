@@ -3,8 +3,20 @@ __pycache__/
 *.py[cod]
 .env
 db.sqlite3
+*.sqlite3
+*.dump
+*.backup
+*.bak
 staticfiles/
 media/
 uploads/
 *.log
 .pytest_cache/
+
+# These public branding assets are deliberately shipped with release packages.
+!static/uploads/
+!static/uploads/logo_1774098902.png
+!static/uploads/logo_1774101042.png
+!static/uploads/logo_1774891575.png
+!static/uploads/logo_1775239899.png
+!static/uploads/logo_1775281986.png
