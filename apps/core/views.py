@@ -305,6 +305,13 @@ def login_view(request):
                     )
                     return redirect("/login/verify")
                 else:
+                    from apps.saas.services import activate_tenant_license_for_login
+
+                    membership = _workspace_membership(request, user)
+                    activate_tenant_license_for_login(
+                        tenant=membership.tenant if membership is not None else None,
+                        user=user,
+                    )
                     record_login_attempt(
                         email=email,
                         ip_address=ip_address,

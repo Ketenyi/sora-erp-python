@@ -1,0 +1,144 @@
+{% extends "signatures/_base.html" %}
+{% load humanize sora_tags %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-id-card"></i> People &amp; digital cards</h1>
+        <p>{{ page_obj.paginator.count }} signature{{ page_obj.paginator.count|pluralize }} &middot; mailbox delivery, private cards and privacy-safe activity.</p>
+    </div>
+    <div class="page-actions">
+        {% if sig_edit.employees %}<a href="{% url 'signatures_employee_new' %}" class="btn btn-primary"><i class="fas fa-plus"></i> New signature</a>{% endif %}
+        {% if sig_edit.employees %}<a href="{% url 'signatures_bulk_assign' %}" class="btn btn-secondary"><i class="fas fa-users"></i> Assign in bulk</a>{% endif %}
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+<div class="card">
+    <div class="card-header">
+        <form method="get" class="filter-bar">
+            <div class="form-group">
+                <label>Search</label>
+                <input type="text" name="q" class="form-control" value="{{ query }}" placeholder="Name, code or email">
+            </div>
+            <div class="form-group">
+                <label>Signature</label>
+                <select name="status" class="form-control">
+                    <option value="">All</option>
+                    <option value="active" {% if status == "active" %}selected{% endif %}>Active</option>
+                    <option value="draft" {% if status == "draft" %}selected{% endif %}>Draft</option>
+                    <option value="disabled" {% if status == "disabled" %}selected{% endif %}>Disabled</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Delivery</label>
+                <select name="sync" class="form-control">
+                    <option value="">All</option>
+                    <option value="pending" {% if sync == "pending" %}selected{% endif %}>Not deployed</option>
+                    <option value="synced" {% if sync == "synced" %}selected{% endif %}>In sync</option>
+                    <option value="stale" {% if sync == "stale" %}selected{% endif %}>Update queued</option>
+                    <option value="manual" {% if sync == "manual" %}selected{% endif %}>Manual install</option>
+                    <option value="failed" {% if sync == "failed" %}selected{% endif %}>Failed</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Template</label>
+                <select name="template" class="form-control">
+                    <option value="">All</option>
+                    {% for tpl in templates %}
+                    <option value="{{ tpl.pk }}" {% if template_id == tpl.pk|stringformat:"s" %}selected{% endif %}>{{ tpl.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group"><button class="btn btn-primary"><i class="fas fa-filter"></i> Filter</button></div>
+            {% if query or status or sync or template_id %}<div class="form-group"><a href="{% url 'signatures_employees' %}" class="btn btn-secondary">Reset</a></div>{% endif %}
+        </form>
+    </div>
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Person</th>
+                    <th>Design</th>
+                    <th>Signature</th>
+                    <th>Delivery</th>
+                    <th>Digital card</th>
+                    <th class="text-right">30-day activity</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in page_obj %}
+                <tr>
+                    <td>
+                        <div class="sig-person">
+                            {% if row.avatar %}
+                            <img class="sig-avatar" style="object-fit:cover;" src="{% url 'signature_asset' token=row.avatar.public_token %}" alt="" loading="lazy">
+                            {% else %}
+                            <span class="sig-avatar">{{ row.initials }}</span>
+                            {% endif %}
+                            <div style="min-width:0;">
+                                <a href="{% url 'signatures_employee' pk=row.pk %}" class="sig-person-name">{{ row.resolved_display_name }}</a>
+                                <div class="sig-person-meta">{{ row.employee.employee_code }}{% if row.resolved_job_title %} &middot; {{ row.resolved_job_title }}{% endif %}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        <div class="sig-nowrap">{% if row.template %}{{ row.template.name }}{% else %}<span class="sig-muted">Workspace default</span>{% endif %}</div>
+                        <div class="sig-muted" style="font-size:11px;">{% if row.banner %}{{ row.banner.name }}{% else %}Rotating campaigns{% endif %}</div>
+                    </td>
+                    <td>
+                        <span class="badge badge-{% if row.signature_status == 'active' %}success{% elif row.signature_status == 'draft' %}warning{% else %}secondary{% endif %}">{{ row.get_signature_status_display }}</span>
+                        {% if row.public_enabled and row.card_is_live %}<div class="sig-muted" style="font-size:11px; margin-top:4px;">Card live</div>{% endif %}
+                    </td>
+                    <td>
+                        <span class="badge badge-{{ row.sync_state|status_class }}">{{ row.get_sync_state_display }}</span>
+                        <div class="sig-muted" style="font-size:11px; margin-top:4px;">{% if row.last_deployed_at %}{{ row.last_deployed_at|date:"M d, H:i" }}{% else %}Never delivered{% endif %}</div>
+                    </td>
+                    <td>
+                        {% if row.card_is_live %}
+                        <div class="sig-action-row">
+                            <a href="{% url 'public_card' token=row.public_token %}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" title="Open public card"><i class="fas fa-arrow-up-right-from-square"></i> Open</a>
+                            {% if row.public_url %}<button type="button" class="sig-copy-btn" data-copy="{{ row.public_url }}" title="Copy public link"><i class="fas fa-copy"></i></button>{% endif %}
+                        </div>
+                        {% else %}
+                        <span class="badge badge-secondary">Offline</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-right">
+                        <div class="sig-muted" style="font-size:11px; line-height:1.7;">
+                            <strong>{{ row.event_counts.view|default:0|intcomma }}</strong> views<br>
+                            <strong>{{ row.event_counts.reveal|default:0|intcomma }}</strong> reveals<br>
+                            <strong>{{ row.event_counts.download|default:0|intcomma }}</strong> vCards
+                        </div>
+                    </td>
+                    <td>
+                        <div class="table-actions">
+                            <a href="{% url 'signatures_employee' pk=row.pk %}" class="btn btn-sm btn-secondary" title="Open profile"><i class="fas fa-eye"></i></a>
+                            {% if sig_edit.employees %}<a href="{% url 'signatures_employee_edit' pk=row.pk %}" class="btn btn-sm btn-secondary" title="Edit signature"><i class="fas fa-pen"></i></a>{% endif %}
+                            {% if row.card_is_live %}<a href="{% url 'signatures_employee_vcard' pk=row.pk %}" class="btn btn-sm btn-secondary" title="Download vCard"><i class="fas fa-address-card"></i></a>{% endif %}
+                            {% if row.card_is_live %}<a href="{% url 'signatures_employee_qr' pk=row.pk %}" class="btn btn-sm btn-secondary" title="Download QR code"><i class="fas fa-qrcode"></i></a>{% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7">
+                        <div class="sig-empty-hero">
+                            <div class="sig-empty-icon"><i class="fas fa-id-card"></i></div>
+                            <h3>{% if query or status or sync or template_id %}No people match these filters{% else %}No signatures yet{% endif %}</h3>
+                            <p>{% if query or status or sync or template_id %}Try a broader search, or reset the filters to see everyone.{% else %}Create the first signature, or assign one template and one campaign to a whole group at once.{% endif %}</p>
+                            {% if sig_edit.employees %}<a href="{% url 'signatures_bulk_assign' %}" class="btn btn-primary"><i class="fas fa-users"></i> Assign signatures</a>{% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "partials/pagination.html" %}
+</div>
+{% endblock %}

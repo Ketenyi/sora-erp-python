@@ -1,0 +1,106 @@
+{% extends "signatures/_base.html" %}
+{% load humanize sora_tags %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-layer-group"></i> Signature templates</h1>
+        <p>HTML and plain-text layouts stored in the database. Saving a template bumps its revision and queues every signature that uses it.</p>
+    </div>
+    <div class="page-actions">
+        {% if sig_edit.templates %}<a href="{% url 'signatures_template_new' %}" class="btn btn-primary"><i class="fas fa-plus"></i> New template</a>{% endif %}
+        <a href="{% url 'signatures_banners' %}" class="btn btn-secondary"><i class="fas fa-bullhorn"></i> Campaigns</a>
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+<div class="card">
+    <div class="card-header">
+        <span><i class="fas fa-file-code"></i> {{ rows|length }} template{{ rows|length|pluralize }}</span>
+        <span class="sig-muted">Every field below is editable; no deployment required.</span>
+    </div>
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Template</th>
+                    <th>Layout</th>
+                    <th>Revision</th>
+                    <th>In use</th>
+                    <th>Default</th>
+                    <th>Status</th>
+                    <th>Updated</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr>
+                    <td>
+                        <div class="sig-person">
+                            {% if row.logo %}
+                            <img class="sig-thumb" src="{% url 'signature_asset' token=row.logo.public_token %}" alt="" loading="lazy">
+                            {% else %}
+                            <span class="sig-thumb-empty"><i class="fas fa-image"></i></span>
+                            {% endif %}
+                            <div style="min-width:0;">
+                                <a href="{% if sig_edit.templates %}{% url 'signatures_template_edit' pk=row.pk %}{% else %}{% url 'signatures_templates' %}{% endif %}" class="sig-person-name" style="max-width:100%;">{{ row.name }}</a>
+                                <div class="sig-person-meta">{{ row.description|default:"No description" }}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td><span class="badge badge-info">{{ row.get_layout_display }}</span></td>
+                    <td class="mono">v{{ row.version }}</td>
+                    <td>{{ row.usage }} signature{{ row.usage|pluralize }}</td>
+                    <td>{% if row.is_default %}<span class="badge badge-success">Default</span>{% else %}<span class="sig-muted">—</span>{% endif %}</td>
+                    <td><span class="badge badge-{% if row.status == 'active' %}success{% elif row.status == 'draft' %}warning{% else %}secondary{% endif %}">{{ row.get_status_display }}</span></td>
+                    <td class="sig-muted">{{ row.updated_at|default:row.created_at|date:"M d, Y" }}</td>
+                    <td>
+                        <div class="table-actions">
+                            {% if sig_edit.templates %}
+                            <a href="{% url 'signatures_template_edit' pk=row.pk %}" class="btn btn-sm btn-secondary" title="Edit template"><i class="fas fa-pen"></i></a>
+                            <form method="post" action="{% url 'signatures_template_status' pk=row.pk %}">
+                                {% csrf_token %}
+                                {% if row.status == "active" %}
+                                <input type="hidden" name="action" value="archive">
+                                <button class="btn btn-sm btn-secondary" title="Archive template" onclick="return confirm('Archive this template? Existing signatures keep their copy.');"><i class="fas fa-box-archive"></i></button>
+                                {% else %}
+                                <input type="hidden" name="action" value="activate">
+                                <button class="btn btn-sm btn-secondary" title="Activate template"><i class="fas fa-circle-check"></i></button>
+                                {% endif %}
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="8"><div class="empty-state"><i class="fas fa-layer-group"></i><p>No signature templates exist yet.</p>{% if sig_edit.templates %}<a href="{% url 'signatures_template_new' %}">Create the first template</a>{% endif %}</div></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><span><i class="fas fa-lightbulb"></i> How templates update signatures</span></div>
+    <div style="padding: 18px 20px;">
+        <div class="sig-grid-3">
+            <div>
+                <div class="sig-detail-row"><strong>1. Edit once</strong></div>
+                <p class="sig-muted" style="line-height:1.6; margin-top:6px;">Colours, typography, copy and the HTML layout are stored on the template record. There is no code change to deploy.</p>
+            </div>
+            <div>
+                <div class="sig-detail-row"><strong>2. Revision bumps</strong></div>
+                <p class="sig-muted" style="line-height:1.6; margin-top:6px;">Saving creates a new revision. Signatures that use the template are marked stale and added to the delivery queue.</p>
+            </div>
+            <div>
+                <div class="sig-detail-row"><strong>3. Delivery retries</strong></div>
+                <p class="sig-muted" style="line-height:1.6; margin-top:6px;">Each mailbox delivery is logged with its status, duration and error message. Failed tasks can be retried from the queue.</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

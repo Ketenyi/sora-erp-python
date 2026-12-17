@@ -83,6 +83,103 @@ class SaasModule(models.Model):
         return self.brand_name or self.name
 
 
+class TenantLicense(models.Model):
+    """Signed, tenant-bound entitlement record for offline/installer activation."""
+
+    STATUS_CHOICES = [
+        ("pending", "Pending activation"),
+        ("active", "Active"),
+        ("expired", "Expired"),
+        ("suspended", "Suspended"),
+        ("revoked", "Revoked"),
+    ]
+
+    license_id = models.UUIDField(unique=True)
+    tenant = models.ForeignKey(
+        "Tenant",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="licenses",
+    )
+    organization_name = models.CharField(max_length=255)
+    organization_email = models.EmailField(max_length=255)
+    module_codes = models.JSONField(default=list, blank=True)
+    max_users = models.IntegerField(default=10)
+    valid_from = models.DateTimeField(default=timezone.now)
+    valid_until = models.DateTimeField()
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default="pending",
+        db_index=True,
+    )
+    payload = models.TextField(blank=True)
+    signature = models.CharField(max_length=64, blank=True)
+    signing_secret_encrypted = models.TextField(blank=True)
+    machine_fingerprint = models.CharField(max_length=64, blank=True)
+    activated_at = models.DateTimeField(null=True, blank=True)
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="issued_tenant_licenses",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "saas_tenant_licenses"
+        ordering = ["-created_at"]
+
+    @property
+    def is_effectively_active(self) -> bool:
+        if self.status != "active" or timezone.now() > self.valid_until:
+            return False
+        if timezone.now() < self.valid_from:
+            return False
+        return True
+
+    def __str__(self):
+        return f"{self.license_id} · {self.organization_name}"
+
+
+class LicenseAuditLog(models.Model):
+    """Audit trail for license issuance and activation attempts."""
+
+    license = models.ForeignKey(
+        TenantLicense,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="audit_logs",
+    )
+    tenant = models.ForeignKey(
+        "Tenant",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="license_audit_logs",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    action = models.CharField(max_length=50)
+    details = models.TextField(blank=True)
+    ip_address = models.CharField(max_length=45, blank=True)
+    user_agent = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "saas_license_audit_logs"
+        ordering = ["-created_at"]
+
+
 class SaasPlan(models.Model):
     """Commercial bundle shown on the public pricing page."""
 
@@ -357,6 +454,7 @@ class TenantModule(models.Model):
             ("trial", "Trial"),
             ("plan", "Plan"),
             ("addon", "Add-on"),
+            ("license", "Signed licence"),
             ("manual", "Manual override"),
         ],
         default="manual",

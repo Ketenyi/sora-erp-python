@@ -15,7 +15,7 @@ from django.contrib.auth import login as auth_login
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q, Sum
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -89,6 +89,8 @@ from apps.saas.models import (
     TenantMembership,
     TenantModule,
     TenantPayment,
+    TenantLicense,
+    LicenseAuditLog,
 )
 from apps.saas.pricing import (
     active_workspace_users,
@@ -118,6 +120,9 @@ from apps.saas.services import (
     tenant_metrics,
     toggle_tenant_module,
     trial_banner,
+    activate_tenant_license_file,
+    issue_tenant_license,
+    tenant_license,
 )
 
 SETTING_GROUPS = [
@@ -357,7 +362,7 @@ def signup(request):
                     first_name=form.cleaned_data["first_name"],
                     last_name=form.cleaned_data["last_name"],
                     phone=form.cleaned_data["phone"],
-                    module_codes=form.cleaned_data["modules"],
+                    module_codes=selected_modules,
                 )
             except ValueError as exc:
                 form.add_error("email", str(exc))
@@ -405,6 +410,44 @@ def signup(request):
             "modules": available_modules(),
             "selected_modules": selected_modules,
             **site_context,
+        },
+    )
+
+
+@require_http_methods(["GET", "POST"])
+def licence_activate(request):
+    """Activate an issued licence file or prepare activation for first login."""
+    tenant = getattr(request, "tenant", None)
+    if request.method == "POST":
+        uploaded = request.FILES.get("license_file")
+        if uploaded is None:
+            messages.error(request, "Upload a Velldot licence file.")
+        else:
+            try:
+                licence = activate_tenant_license_file(
+                    document=uploaded,
+                    tenant=tenant,
+                    user=request.user if request.user.is_authenticated else None,
+                    request=request,
+                )
+            except ValueError as exc:
+                messages.error(request, str(exc))
+            else:
+                messages.success(
+                    request,
+                    f"Licence activated for {licence.organization_name}.",
+                )
+                if request.user.is_authenticated:
+                    return redirect("/dashboard")
+                return redirect("/login")
+    licence = tenant_license(tenant)
+    return render(
+        request,
+        "saas/license_activate.html",
+        {
+            "page_title": "Activate licence",
+            "tenant": tenant,
+            "licence": licence,
         },
     )
 
@@ -1385,6 +1428,7 @@ def cloud_tenant_detail(request, tenant_id):
         if tenant.effective_status == "active"
         else Decimal("0.00")
     )
+    tenant_licence = tenant_license(tenant)
     return render(
         request,
         "saas/cloud/tenant_detail.html",
@@ -1406,9 +1450,78 @@ def cloud_tenant_detail(request, tenant_id):
             "admins": tenant_admins(tenant),
             "domains": list(tenant.domains.all()),
             "now": now,
+            "tenant_license": tenant_licence,
             "page_title": tenant.company_name,
         },
     )
+
+
+@cloud_required
+@require_POST
+def cloud_issue_license(request, tenant_id):
+    tenant = get_object_or_404(Tenant, pk=tenant_id)
+    module_codes = [
+        code for code in request.POST.getlist("module_codes") if code.strip()
+    ]
+    try:
+        max_users = int(request.POST.get("max_users") or tenant.max_users or 10)
+    except (TypeError, ValueError):
+        messages.error(request, "Seat limit must be a whole number.")
+        return redirect(f"/cloud/tenants/{tenant.id}/")
+    try:
+        valid_days = int(request.POST.get("valid_days") or 365)
+        if valid_days < 1:
+            raise ValueError
+    except (TypeError, ValueError):
+        messages.error(request, "Validity period must be a positive whole number.")
+        return redirect(f"/cloud/tenants/{tenant.id}/")
+    expires = timezone.now() + timedelta(days=valid_days)
+    try:
+        result = issue_tenant_license(
+            tenant,
+            organization_email=tenant.admin_email,
+            module_codes=module_codes,
+            max_users=max_users,
+            valid_until=expires,
+            actor=request.user,
+        )
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect(f"/cloud/tenants/{tenant.id}/")
+
+    LicenseAuditLog.objects.create(
+        license=result["license"],
+        tenant=tenant,
+        actor=request.user,
+        action="license.download_ready",
+        details=f"Licence {result['license'].license_id} issued for {len(module_codes)} module(s).",
+        ip_address=_client_ip(request),
+        user_agent=(request.META.get("HTTP_USER_AGENT") or "")[:500],
+    )
+    messages.success(
+        request,
+        "Licence issued and active. Download the signed licence file for this workspace.",
+    )
+    return redirect(f"/cloud/tenants/{tenant.id}/")
+
+
+@cloud_required
+@require_GET
+def cloud_download_license(request, license_id):
+    license_row = get_object_or_404(TenantLicense, pk=license_id)
+    payload = json.loads(license_row.payload or "{}")
+    document = {
+        "format": "velldot-license",
+        "payload": payload,
+        "signature": license_row.signature,
+    }
+    filename = f"velldot-{license_row.tenant.slug if license_row.tenant else 'license'}.license.json"
+    response = HttpResponse(
+        json.dumps(document, indent=2, sort_keys=True),
+        content_type="application/json",
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
 
 
 @cloud_required

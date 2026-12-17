@@ -9,7 +9,7 @@ from apps.core.permissions import clear_access_cache, get_access
 from apps.core.services import RBAC_ROLE_DEFINITIONS, provision_tenant_rbac
 from apps.core.tenancy import tenant_context
 from apps.saas.models import SaasModule, Tenant, TenantMembership, TenantModule
-from apps.saas.services import provision_tenant
+from apps.saas.services import issue_tenant_license, provision_tenant
 from apps.settings_center.forms import RoleForm
 
 
@@ -55,6 +55,13 @@ class TenantScopedRBACTests(TestCase):
             module=cls.sales_module,
             is_enabled=True,
             source="manual",
+        )
+        issue_tenant_license(
+            cls.tenant_a,
+            organization_email=cls.tenant_a.admin_email,
+            module_codes=["SORA_SALES_CRM"],
+            max_users=10,
+            actor=cls.user,
         )
 
     def setUp(self):

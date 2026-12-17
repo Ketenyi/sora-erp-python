@@ -1,6 +1,7 @@
 """Django settings for the SORA ERP Python port."""
 
 import os
+import hashlib
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -8,7 +9,11 @@ from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR / ".env")
+EXTERNAL_CONFIG_DIR = Path(
+    os.getenv("VELLDOT_CONFIG_DIR", r"C:\ProgramData\VELLDOT\config")
+)
+load_dotenv(EXTERNAL_CONFIG_DIR / ".env", override=True)
+load_dotenv(BASE_DIR / ".env", override=False)
 
 
 def env_bool(name: str, default: bool = False) -> bool:
@@ -86,6 +91,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "apps.core.middleware.StaticAssetVersionMiddleware",
     "apps.core.middleware.SecurityHeadersMiddleware",
     "apps.saas.middleware.HostValidationMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -127,7 +134,14 @@ ASGI_APPLICATION = "config.asgi.application"
 def database_from_url(url: str) -> dict:
     parsed = urlparse(url)
     if parsed.scheme in {"sqlite", "sqlite3"}:
-        name = parsed.path.lstrip("/") or "db.sqlite3"
+        raw_path = unquote(parsed.path)
+        if parsed.netloc:
+            raw_path = f"//{parsed.netloc}{raw_path}"
+        if len(raw_path) >= 3 and raw_path[0] == "/" and raw_path[2] == ":":
+            raw_path = raw_path[1:]
+        name = Path(raw_path) if raw_path else BASE_DIR / "db.sqlite3"
+        if isinstance(name, Path) and not name.is_absolute():
+            name = BASE_DIR / name
         return {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / name,
@@ -163,7 +177,7 @@ def database_from_url(url: str) -> dict:
 
 DATABASES = {
     "default": database_from_url(
-        os.getenv("DATABASE_URL", "postgresql://sora:sora@127.0.0.1:5432/sora_erp")
+        os.getenv("DATABASE_URL", "sqlite:///db.sqlite3")
     )
 }
 if not DEBUG and DATABASES["default"]["ENGINE"] != "django.db.backends.postgresql":
@@ -190,8 +204,37 @@ STATIC_ROOT = Path(
 ).expanduser()
 if not STATIC_ROOT.is_absolute():
     STATIC_ROOT = BASE_DIR / STATIC_ROOT
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
+    },
+}
+WHITENOISE_MAX_AGE = int(
+    os.getenv("DJANGO_WHITENOISE_MAX_AGE", "86400")
+)
+ASSET_VERSION = os.getenv("DJANGO_ASSET_VERSION", "").strip()
+if not ASSET_VERSION:
+    asset_parts = []
+    for asset_root in (BASE_DIR / "static",):
+        if asset_root.exists():
+            for asset_path in sorted(asset_root.rglob("*")):
+                if asset_path.is_file():
+                    stat = asset_path.stat()
+                    asset_parts.append(
+                        f"{asset_path.relative_to(asset_root).as_posix()}:{stat.st_size}:{stat.st_mtime_ns}"
+                    )
+    ASSET_VERSION = hashlib.sha1(
+        "\n".join(asset_parts).encode("utf-8")
+    ).hexdigest()[:12]
 MEDIA_URL = "/uploads/"
-MEDIA_ROOT = BASE_DIR / "uploads"
+MEDIA_ROOT = Path(
+    os.getenv("VELLDOT_MEDIA_ROOT", str(BASE_DIR / "uploads"))
+).expanduser()
+if not MEDIA_ROOT.is_absolute():
+    MEDIA_ROOT = BASE_DIR / MEDIA_ROOT
 
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 
@@ -228,7 +271,7 @@ EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
 EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "8"))
-DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "noreply@overdott.com")
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "noreply@localhost")
 
 DATA_UPLOAD_MAX_MEMORY_SIZE = 20 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 20 * 1024 * 1024

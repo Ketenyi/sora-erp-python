@@ -27,7 +27,7 @@
         @media (max-width: 768px) { .velldot-app-footer { margin-left: 0 !important; padding: 18px !important; } }
     </style>
 </head>
-<body>
+<body data-theme="{{ theme }}">
     <div class="header">
         <div class="logo-area">
             <button class="menu-toggle" onclick="toggleMobileSidebar()">
@@ -220,6 +220,7 @@
             const currentTheme = html.getAttribute('data-theme');
             const newTheme = currentTheme === 'light' ? 'dark' : 'light';
             html.setAttribute('data-theme', newTheme);
+            document.body.setAttribute('data-theme', newTheme);
             document.cookie = "sora_theme=" + newTheme + "; path=/; max-age=31536000";
         }
 

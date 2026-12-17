@@ -4,6 +4,7 @@ from apps.saas import views
 
 urlpatterns = [
     # Public portal
+    path("license/activate", views.licence_activate, name="licence_activate"),
     path("pricing", views.pricing, name="pricing"),
     path("contact", views.contact, name="contact"),
     path("signup", views.signup, name="signup"),
@@ -53,6 +54,16 @@ urlpatterns = [
     path("cloud/tenants/", views.cloud_tenants, name="cloud_tenants"),
     path("cloud/tenants/new/", views.cloud_tenant_create, name="cloud_tenant_create"),
     path("cloud/tenants/<int:tenant_id>/", views.cloud_tenant_detail, name="cloud_tenant_detail"),
+    path(
+        "cloud/tenants/<int:tenant_id>/licenses/issue/",
+        views.cloud_issue_license,
+        name="cloud_issue_license",
+    ),
+    path(
+        "cloud/licenses/<int:license_id>/download/",
+        views.cloud_download_license,
+        name="cloud_download_license",
+    ),
     path("cloud/tenants/<int:tenant_id>/edit/", views.cloud_tenant_edit, name="cloud_tenant_edit"),
     path(
         "cloud/tenants/<int:tenant_id>/modules/<int:module_id>/toggle/",

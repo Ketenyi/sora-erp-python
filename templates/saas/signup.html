@@ -87,8 +87,8 @@
                         </div>
                     </div>
 
-                    <div class="pub-section-label">{{ copy.signup_modules_label }}</div>
-                    <div id="id_modules">
+                    <div class="pub-section-label">{{ copy.signup_modules_label|default:"Trial modules" }}</div>
+                    <div id="id_modules" class="pub-module-options">
                         {% for module in modules %}
                         <div>
                             <label>

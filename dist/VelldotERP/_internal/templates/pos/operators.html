@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% load static humanize sora_tags %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/module.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-user-gear"></i> POS Cashiers</h1>
+        <p>Issue a short numeric PIN to every cashier who rotates through a till. PINs are hashed and never shown again.</p>
+    </div>
+    <div class="page-actions">
+        <a href="/pos/" class="btn btn-primary"><i class="fas fa-cash-register"></i> Open Terminal</a>
+        <a href="/pos/sessions" class="btn btn-secondary"><i class="fas fa-clock-rotate-left"></i> Till Sessions</a>
+        <a href="/settings/pos" class="btn btn-secondary"><i class="fas fa-sliders"></i> POS Settings</a>
+    </div>
+</div>
+
+<div class="stats-row">
+    <div class="stat-box">
+        <div class="stat-icon"><i class="fas fa-key"></i></div>
+        <div><div class="stat-number">{{ active_count }}</div><div class="stat-label">Cashiers with a PIN</div></div>
+    </div>
+    <div class="stat-box">
+        <div class="stat-icon"><i class="fas fa-users"></i></div>
+        <div><div class="stat-number">{{ rows|length }}</div><div class="stat-label">Active user accounts</div></div>
+    </div>
+    <div class="stat-box">
+        <div class="stat-icon"><i class="fas fa-cash-register"></i></div>
+        <div><div class="stat-number">{{ can_sell_operators|length }}</div><div class="stat-label">Ready to take sales</div></div>
+    </div>
+    <div class="stat-box">
+        <div class="stat-icon"><i class="fas fa-shield-halved"></i></div>
+        <div><div class="stat-number">5</div><div class="stat-label">Attempts before a 5-minute lock</div></div>
+    </div>
+</div>
+
+<div class="detail-layout">
+    <div>
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-users-gear"></i> Cashier register</span><span class="info">{{ active_count }} PIN{{ active_count|pluralize }} issued</span></div>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Cashier</th>
+                            <th>Role</th>
+                            <th>POS selling</th>
+                            <th>PIN</th>
+                            <th>Last used</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                        <tr>
+                            <td>
+                                <strong>{{ row.user.get_full_name }}</strong>
+                                <div class="text-muted" style="font-size:11px;">{{ row.user.email }}</div>
+                            </td>
+                            <td><span class="badge badge-secondary">{{ row.user.get_role_display }}</span></td>
+                            <td>
+                                {% if row.can_sell %}
+                                <span class="badge badge-success">Allowed</span>
+                                {% else %}
+                                <span class="badge badge-warning">No POS access</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if row.pin %}
+                                    {% if row.pin.is_locked %}
+                                    <span class="badge badge-danger">Locked</span>
+                                    <div class="text-muted" style="font-size:11px;">until {{ row.pin.locked_until|date:"H:i" }}</div>
+                                    {% else %}
+                                    <span class="badge badge-success">Set</span>
+                                    {% endif %}
+                                {% else %}
+                                <span class="badge badge-secondary">Not set</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if row.pin.last_used_at %}{{ row.pin.last_used_at|date:"M d, H:i" }}{% else %}<span class="text-muted">-</span>{% endif %}
+                            </td>
+                            <td>
+                                <div style="display:flex; gap:6px; justify-content:flex-end;">
+                                    <button type="button" class="btn btn-sm btn-secondary" onclick="selectCashier({{ row.user.id }})"><i class="fas fa-key"></i> {% if row.pin %}Reset{% else %}Set PIN{% endif %}</button>
+                                    {% if row.pin %}
+                                    <form method="post" action="/pos/operators" onsubmit="return confirm('Clear the POS PIN for {{ row.user.get_full_name|escapejs }}?');" style="margin:0;">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="action" value="clear">
+                                        <input type="hidden" name="user_id" value="{{ row.user.id }}">
+                                        <button type="submit" class="btn btn-sm btn-secondary" title="Clear PIN"><i class="fas fa-eraser"></i></button>
+                                    </form>
+                                    {% endif %}
+                                </div>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="6"><div class="empty-state"><i class="fas fa-users"></i><p>No active users found. Invite cashiers from Settings &rarr; Users first.</p></div></td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-circle-info"></i> How operator rotation works</span></div>
+            <div style="padding: 18px; font-size: 12px; color: #475569; line-height: 1.9;">
+                <div><strong>One window per cashier.</strong> A till session stays open across shifts; each cashier signs in with their PIN and every sale, refund and void is attributed to them.</div>
+                <div><strong>Idle lock.</strong> If the terminal is idle for longer than the configured minutes (Settings &rarr; POS), the window closes automatically and the till locks.</div>
+                <div><strong>Switch securely.</strong> Switching requires the incoming cashier's PIN. The outgoing window is stamped with the switch time and reason in the audit trail.</div>
+                <div><strong>Two permissions, not one.</strong> A user needs POS selling permission <em>and</em> a PIN before they can operate a till.</div>
+            </div>
+        </div>
+    </div>
+
+    <div>
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-key"></i> Set or reset a PIN</span></div>
+            <div style="padding: 18px;">
+                <p class="info" style="margin-bottom: 14px;">Choose a cashier and issue a 4–8 digit PIN. Existing PINs are replaced immediately; the PIN is hashed before storage.</p>
+                <form method="post" action="/pos/operators" id="pinForm">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="pin">
+                    <div class="form-group">
+                        <label for="{{ form.user_id.id_for_label }}">Cashier</label>
+                        {{ form.user_id }}
+                        {{ form.user_id.errors }}
+                    </div>
+                    <div class="form-group">
+                        <label for="{{ form.pin.id_for_label }}">New PIN</label>
+                        {{ form.pin }}
+                        {{ form.pin.errors }}
+                    </div>
+                    <div class="form-group">
+                        <label for="{{ form.confirm_pin.id_for_label }}">Confirm PIN</label>
+                        {{ form.confirm_pin }}
+                        {{ form.confirm_pin.errors }}
+                    </div>
+                    <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center;"><i class="fas fa-floppy-disk"></i> Save PIN</button>
+                </form>
+                <div style="margin-top: 12px; font-size: 11px; color: #94a3b8;">Five failed attempts lock the PIN for five minutes. Clearing a PIN ends the cashier's ability to unlock a till.</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-triangle-exclamation"></i> Security notes</span></div>
+            <div style="padding: 18px; font-size: 12px; color: #475569; line-height: 1.9;">
+                <div>PINs are separate from login passwords and are never written to the audit trail.</div>
+                <div>Only active accounts with POS selling rights can be assigned a PIN.</div>
+                <div>Pin changes, resets and lockouts are recorded against the supervisor who made them.</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function selectCashier(id) {
+    var select = document.getElementById("{{ form.user_id.id_for_label }}");
+    if (!select) return;
+    select.value = String(id);
+    var pin = document.getElementById("{{ form.pin.id_for_label }}");
+    if (pin) pin.focus();
+    select.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+</script>
+{% endblock %}

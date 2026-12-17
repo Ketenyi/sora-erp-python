@@ -47,6 +47,7 @@ PUBLIC_PREFIXES = (
     "/s/b/",
     "/signature-assets/",
     "/wallet/",
+    "/license/",
 )
 
 LOCK_EXEMPT_PREFIXES = (
@@ -62,6 +63,7 @@ LOCK_EXEMPT_PREFIXES = (
     "/security/",
     "/password-reset",
     "/helpdesk/status/",
+    "/license/",
 )
 
 _expiry_checked_at = 0.0
@@ -232,6 +234,58 @@ class TenantMiddleware:
 
         tenant = request.tenant
         bypass_lock = bool(getattr(user, "is_platform_admin", False) or request.impersonating)
+
+        license_exempt = (
+            bypass_lock
+            or tenant.is_trial
+            or path.startswith("/license/")
+            or path.startswith("/billing")
+            or path.startswith("/cloud")
+            or path.startswith("/logout")
+            or path.startswith("/login")
+            or path.startswith("/static/")
+        )
+        if not license_exempt:
+            from apps.saas.models import TenantLicense
+
+            now = timezone.now()
+            active_license = (
+                TenantLicense.objects.filter(
+                    tenant=tenant,
+                    status="active",
+                    valid_from__lte=now,
+                    valid_until__gte=now,
+                )
+                .order_by("-created_at")
+                .first()
+            )
+            if active_license is None:
+                if _wants_json(request):
+                    return JsonResponse(
+                        {
+                            "error": "license_required",
+                            "message": "Upload or register a valid Velldot licence before using this workspace.",
+                            "license_url": "/license/activate",
+                        },
+                        status=402,
+                    )
+                return redirect("/license/activate")
+            active_seats = (
+                request.membership.__class__.objects.filter(
+                    tenant=tenant,
+                    status="active",
+                ).count()
+            )
+            if active_seats > active_license.max_users:
+                if _wants_json(request):
+                    return JsonResponse(
+                        {
+                            "error": "license_seat_limit",
+                            "message": "The workspace has exceeded its licensed seat limit.",
+                        },
+                        status=402,
+                    )
+                return redirect("/billing/?license_seats=1")
 
         with tenant_context(tenant), _tenant_timezone(tenant):
             if tenant.is_locked and not bypass_lock and not _is_lock_exempt(path):

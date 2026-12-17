@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
+import re
 
 from django.conf import settings
 from django.contrib.auth import logout
@@ -14,6 +15,43 @@ from django.utils import timezone
 
 from apps.core.access_catalog import resolve_targets
 from apps.core.permissions import get_access
+
+
+class StaticAssetVersionMiddleware:
+    """Append a deployment asset version to every /static/ URL in HTML."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        content_type = response.headers.get("Content-Type", "")
+        if "text/html" not in content_type:
+            return response
+
+        version = getattr(settings, "ASSET_VERSION", "").strip()
+        if not version or getattr(response, "streaming", False):
+            return response
+
+        try:
+            content = response.content
+        except Exception:
+            return response
+
+        if not content:
+            return response
+
+        charset = response.charset or "utf-8"
+        html = content.decode(charset, errors="replace")
+        html = re.sub(
+            r'(["\'])(/static/[^"\'\s?#]+)(?:\?[^"\']*)?\1',
+            lambda match: f'{match.group(1)}{match.group(2)}?v={version}{match.group(1)}',
+            html,
+        )
+        encoded = html.encode(charset)
+        response.content = encoded
+        response.headers["Content-Length"] = str(len(encoded))
+        return response
 
 SKIP_PREFIXES = ("/static/", "/media/", "/uploads/", "/cloud/")
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}

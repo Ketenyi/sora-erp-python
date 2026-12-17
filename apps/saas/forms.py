@@ -66,7 +66,8 @@ class SignupForm(SoraFormMixin, forms.Form):
     modules = forms.MultipleChoiceField(
         choices=[],
         widget=forms.CheckboxSelectMultiple,
-        label="Modules to try",
+        label="Modules",
+        required=True,
     )
     accept_terms = forms.BooleanField(
         required=True,
@@ -93,8 +94,7 @@ class SignupForm(SoraFormMixin, forms.Form):
         confirm = cleaned.get("confirm_password")
         if password and confirm and password != confirm:
             self.add_error("confirm_password", "Passwords do not match.")
-        if not cleaned.get("modules"):
-            self.add_error("modules", "Select at least one module to trial.")
+        cleaned["modules"] = []
         return cleaned
 
 

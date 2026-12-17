@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
+import secrets
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 
@@ -12,7 +17,7 @@ from django.db.models import Case, Count, Q, Sum, When
 from django.utils import timezone
 from django.utils.text import slugify
 
-from apps.core.crypto import decrypt_secret
+from apps.core.crypto import decrypt_secret, encrypt_secret
 from apps.saas.models import (
     Announcement,
     AnnouncementDismissal,
@@ -24,6 +29,8 @@ from apps.saas.models import (
     TenantAuditLog,
     TenantMembership,
     TenantModule,
+    TenantLicense,
+    LicenseAuditLog,
     TenantPayment,
 )
 from apps.saas.catalog import MODULE_SEED, PLAN_SEED
@@ -142,6 +149,274 @@ def nav_module_codes(tenant: Tenant | None) -> set[str]:
     return enabled_module_codes(tenant)
 
 
+def tenant_license(tenant: Tenant | None) -> TenantLicense | None:
+    if tenant is None:
+        return None
+    return TenantLicense.objects.filter(tenant=tenant).order_by("-created_at").first()
+
+
+def tenant_license_active(tenant: Tenant | None) -> bool:
+    license_row = tenant_license(tenant)
+    return bool(
+        license_row
+        and license_row.status == "active"
+        and license_row.valid_from <= timezone.now()
+        and license_row.valid_until >= timezone.now()
+    )
+
+
+def issue_tenant_license(
+    tenant: Tenant,
+    *,
+    organization_email: str,
+    module_codes: list[str],
+    max_users: int = 10,
+    valid_until=None,
+    actor=None,
+) -> dict:
+    """Issue a database-backed signed entitlement for a tenant."""
+    if valid_until is None:
+        valid_until = timezone.now() + timedelta(days=365)
+    valid_from = timezone.now()
+    normalized_codes = sorted(
+        {
+            code.strip()
+            for code in module_codes
+            if code and code.strip()
+        }
+    )
+    unknown = sorted(set(normalized_codes) - set(module_map()))
+    if unknown:
+        raise ValueError("Unknown module code(s): " + ", ".join(unknown))
+
+    license_id = uuid.uuid4()
+    signing_secret = secrets.token_urlsafe(48)
+    payload = {
+        "license_id": str(license_id),
+        "organization_name": tenant.company_name,
+        "organization_email": organization_email.strip().lower(),
+        "tenant_slug": tenant.slug,
+        "module_codes": normalized_codes,
+        "max_users": max(1, int(max_users)),
+        "valid_from": valid_from.isoformat(),
+        "valid_until": valid_until.isoformat(),
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    signature = hmac.new(
+        signing_secret.encode("ascii"),
+        canonical,
+        hashlib.sha256,
+    ).hexdigest()
+
+    license_row = TenantLicense.objects.create(
+        license_id=license_id,
+        tenant=tenant,
+        organization_name=tenant.company_name,
+        organization_email=organization_email.strip().lower(),
+        module_codes=normalized_codes,
+        max_users=max(1, int(max_users)),
+        valid_from=valid_from,
+        valid_until=valid_until,
+        status="active",
+        payload=canonical.decode("utf-8"),
+        signature=signature,
+        signing_secret_encrypted=encrypt_secret(signing_secret),
+        activated_at=valid_from,
+        issued_by=actor,
+    )
+
+    apply_tenant_license(tenant, license_row)
+    LicenseAuditLog.objects.create(
+        license=license_row,
+        tenant=tenant,
+        actor=actor,
+        action="license.issued",
+        details=f"Issued {len(normalized_codes)} module entitlement(s).",
+    )
+    tenant.status = "active"
+    tenant.subscription_starts_at = valid_from
+    tenant.subscription_ends_at = valid_until
+    tenant.save(
+        update_fields=[
+            "status",
+            "subscription_starts_at",
+            "subscription_ends_at",
+            "updated_at",
+        ]
+    )
+
+    return {
+        "license": license_row,
+        "file": {
+            "format": "velldot-license",
+            "payload": payload,
+            "signature": signature,
+        },
+    }
+
+
+def apply_tenant_license(tenant: Tenant, license_row: TenantLicense) -> None:
+    """Replace the tenant module entitlement with the license manifest."""
+    for row in TenantModule.objects.filter(tenant=tenant):
+        row.is_enabled = False
+        row.disabled_at = timezone.now()
+        row.save(update_fields=["is_enabled", "disabled_at"])
+
+    catalogue = module_map()
+    for code in license_row.module_codes:
+        module = catalogue.get(code)
+        if module is None:
+            continue
+        TenantModule.objects.update_or_create(
+            tenant=tenant,
+            module=module,
+            defaults={
+                "is_enabled": True,
+                "source": "license",
+                "enabled_at": timezone.now(),
+                "disabled_at": None,
+                "valid_until": license_row.valid_until,
+                "note": f"License {license_row.license_id}",
+            },
+        )
+    tenant._enabled_modules = None
+
+
+def activate_tenant_license_file(
+    *,
+    document,
+    tenant: Tenant | None = None,
+    user=None,
+    request=None,
+) -> TenantLicense:
+    try:
+        parsed = json.loads(document.read().decode("utf-8"))
+    except Exception as exc:
+        raise ValueError("The license file is not valid JSON.") from exc
+    if parsed.get("format") != "velldot-license":
+        raise ValueError("This is not a Velldot license file.")
+
+    payload = parsed.get("payload")
+    signature = str(parsed.get("signature") or "")
+    if not isinstance(payload, dict):
+        raise ValueError("The license payload is missing.")
+
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    try:
+        license_id = uuid.UUID(str(payload.get("license_id")))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("The license identifier is invalid.") from exc
+    license_row = TenantLicense.objects.filter(license_id=license_id).first()
+    if license_row is None:
+        raise ValueError("This license is not issued for this installation.")
+
+    signing_secret = decrypt_secret(license_row.signing_secret_encrypted)
+    expected = hmac.new(
+        signing_secret.encode("ascii"),
+        canonical,
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(expected, signature):
+        raise ValueError("The license signature is invalid.")
+
+    organization_email = str(payload.get("organization_email") or "").strip().lower()
+    if organization_email != license_row.organization_email.lower():
+        raise ValueError("The license organization does not match.")
+
+    if tenant is None:
+        tenant = Tenant.objects.filter(
+            admin_email__iexact=organization_email
+        ).first()
+    if tenant is None:
+        raise ValueError("No workspace is registered for this licensed organization.")
+    if license_row.tenant_id not in (None, tenant.pk):
+        raise ValueError("This license is already bound to another workspace.")
+
+    if timezone.now() < license_row.valid_from:
+        raise ValueError("This license is not valid yet.")
+    if timezone.now() > license_row.valid_until:
+        license_row.status = "expired"
+        license_row.save(update_fields=["status", "updated_at"])
+        raise ValueError("This license has expired.")
+
+    license_row.tenant = tenant
+    license_row.status = "active"
+    license_row.activated_at = timezone.now()
+    license_row.save(
+        update_fields=[
+            "tenant",
+            "status",
+            "activated_at",
+            "updated_at",
+        ]
+    )
+    apply_tenant_license(tenant, license_row)
+    tenant.status = "active"
+    tenant.save(update_fields=["status", "updated_at"])
+    LicenseAuditLog.objects.create(
+        license=license_row,
+        tenant=tenant,
+        actor=user,
+        action="license.activated",
+        details="License file activated.",
+        ip_address=(
+            (request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip())
+            if request is not None
+            else ""
+        ),
+        user_agent=(request.META.get("HTTP_USER_AGENT", "")[:500]) if request else "",
+    )
+    return license_row
+
+
+def activate_tenant_license_for_login(
+    *,
+    tenant: Tenant | None,
+    user,
+) -> TenantLicense | None:
+    """Activate a database-issued license on the first login of its org email."""
+    if tenant is None:
+        return None
+    license_row = TenantLicense.objects.filter(
+        tenant=tenant,
+        organization_email__iexact=user.email,
+        status__in=["pending", "active"],
+    ).first()
+    if license_row is None:
+        license_row = TenantLicense.objects.filter(
+            tenant__isnull=True,
+            organization_email__iexact=user.email,
+            status__in=["pending", "active"],
+        ).first()
+    if license_row is None:
+        return None
+    now = timezone.now()
+    if now < license_row.valid_from or now > license_row.valid_until:
+        if now > license_row.valid_until:
+            license_row.status = "expired"
+            license_row.save(update_fields=["status", "updated_at"])
+        return None
+    if license_row.tenant_id in (None, tenant.pk):
+        license_row.tenant = tenant
+        license_row.status = "active"
+        if license_row.activated_at is None:
+            license_row.activated_at = now
+        license_row.save(
+            update_fields=["tenant", "status", "activated_at", "updated_at"]
+        )
+        apply_tenant_license(tenant, license_row)
+        tenant.status = "active"
+        tenant.save(update_fields=["status", "updated_at"])
+        LicenseAuditLog.objects.create(
+            license=license_row,
+            tenant=tenant,
+            actor=user,
+            action="license.first_login",
+            details="License activated by licensed organization login.",
+        )
+    return license_row
+
+
 def licence_manifest(tenant: Tenant | None) -> dict:
     """Machine-readable licence manifest evaluated by the module gateway.
 
@@ -210,6 +485,21 @@ def tenant_can_access_path(tenant: Tenant | None, path: str) -> bool:
     module = route_module(path)
     if module is None:
         return True
+    if tenant.is_trial:
+        return tenant_has_code(tenant, module.code)
+    license_row = TenantLicense.objects.filter(
+        tenant=tenant,
+        status="active",
+    ).order_by("-created_at").first()
+    now = timezone.now()
+    if (
+        license_row is None
+        or now < license_row.valid_from
+        or now > license_row.valid_until
+    ):
+        return False
+    if module.code not in set(license_row.module_codes or []):
+        return False
     return tenant_has_code(tenant, module.code)
 
 

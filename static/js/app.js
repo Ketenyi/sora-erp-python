@@ -169,7 +169,7 @@ function initSearch() {
         searchInput.addEventListener('keyup', function(e) {
             if (e.key === 'Enter') {
                 const searchTerm = this.value;
-                window.location.href = `/SORA/search?q=${encodeURIComponent(searchTerm)}`;
+                window.location.href = `/dashboard?q=${encodeURIComponent(searchTerm)}`;
             }
         });
     }

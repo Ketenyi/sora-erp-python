@@ -1,0 +1,44 @@
+{% extends "saas/public_base.html" %}
+
+{% block title %}Activate licence{% endblock %}
+
+{% block content %}
+<section class="pub-section">
+  <div class="pub-shell" style="max-width:760px;">
+    <div class="pub-card">
+      <span class="pub-eyebrow"><i class="fas fa-key"></i> Licence activation</span>
+      <h1>Activate this workspace</h1>
+      <p class="pub-muted">
+        Upload the signed Velldot licence file supplied for this organization.
+        No application module will run until the licence is valid and active.
+      </p>
+
+      {% if messages %}
+      {% for message in messages %}
+      <div class="pub-alert {{ message.tags }}">{{ message }}</div>
+      {% endfor %}
+      {% endif %}
+
+      {% if licence %}
+      <div class="pub-alert success">
+        <strong>Licence status:</strong>
+        {{ licence.get_status_display }} ·
+        {{ licence.organization_email }}
+        {% if licence.valid_until %} · valid until {{ licence.valid_until|date:"d M Y" }}{% endif %}
+      </div>
+      {% endif %}
+
+      <form method="post" enctype="multipart/form-data" style="margin-top:20px;">
+        {% csrf_token %}
+        <label for="license_file"><strong>Velldot licence file</strong></label>
+        <input id="license_file" name="license_file" type="file"
+               accept=".json,.license,.txt,application/json" required
+               class="pub-field">
+        <button type="submit" class="pub-btn pub-btn-primary" style="margin-top:14px;">
+          <i class="fas fa-shield-halved"></i> Activate licence
+        </button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}
