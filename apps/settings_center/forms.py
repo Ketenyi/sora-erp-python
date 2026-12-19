@@ -876,6 +876,12 @@ class EmailIdentityForm(SettingsFormMixin, forms.ModelForm):
             "imap_password",
             "imap_encryption",
             "imap_folder",
+            "inbound_protocol",
+            "pop3_host",
+            "pop3_port",
+            "pop3_username",
+            "pop3_password",
+            "pop3_encryption",
             "signature",
             "is_default",
             "is_active",
@@ -883,6 +889,7 @@ class EmailIdentityForm(SettingsFormMixin, forms.ModelForm):
         widgets = {
             "smtp_password": forms.PasswordInput(render_value=False),
             "imap_password": forms.PasswordInput(render_value=False),
+            "pop3_password": forms.PasswordInput(render_value=False),
             "signature": forms.Textarea(attrs={"rows": 4}),
         }
         labels = {
@@ -902,6 +909,12 @@ class EmailIdentityForm(SettingsFormMixin, forms.ModelForm):
             "imap_password": "IMAP password",
             "imap_encryption": "IMAP security",
             "imap_folder": "Mailbox folder",
+            "inbound_protocol": "Inbound protocol",
+            "pop3_host": "POP3 host",
+            "pop3_port": "POP3 port",
+            "pop3_username": "POP3 username",
+            "pop3_password": "POP3 password",
+            "pop3_encryption": "POP3 security",
             "signature": "Signature",
             "is_default": "Primary sender for this module",
             "is_active": "Active",
@@ -917,9 +930,16 @@ class EmailIdentityForm(SettingsFormMixin, forms.ModelForm):
             ]
         self.fields["smtp_password"].help_text = "Leave blank to keep the stored password."
         self.fields["imap_password"].help_text = "Leave blank to keep the stored password."
+        self.fields["pop3_password"].help_text = "Leave blank to keep the stored password."
         self.fields["reply_to"].required = False
         self.fields["smtp_password"].required = False
         self.fields["imap_password"].required = False
+        self.fields["pop3_password"].required = False
+        self.fields["imap_port"].required = False
+        self.fields["imap_encryption"].required = False
+        self.fields["imap_folder"].required = False
+        self.fields["pop3_port"].required = False
+        self.fields["pop3_encryption"].required = False
         self.fields["signature"].required = False
 
     def clean_smtp_password(self):
@@ -934,6 +954,12 @@ class EmailIdentityForm(SettingsFormMixin, forms.ModelForm):
             return self.instance.imap_password
         return value
 
+    def clean_pop3_password(self):
+        value = self.cleaned_data.get("pop3_password") or ""
+        if not value and self.instance.pk:
+            return self.instance.pop3_password
+        return value
+
     def clean_from_email(self):
         return (self.cleaned_data.get("from_email") or "").strip().lower()
 
@@ -942,11 +968,18 @@ class EmailIdentityForm(SettingsFormMixin, forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
+        protocol = cleaned.get("inbound_protocol") or "imap"
+        inbound_configured = (
+            bool(cleaned.get("imap_host"))
+            if protocol == "imap"
+            else bool(cleaned.get("pop3_host"))
+        )
         if cleaned.get("is_active") and not (
-            cleaned.get("smtp_host") or cleaned.get("imap_host")
+            cleaned.get("smtp_host") or inbound_configured
         ):
             raise forms.ValidationError(
-                "Add an SMTP host to send mail, an IMAP host to receive mail, or both."
+                "Add an SMTP host to send mail and configure the selected "
+                "IMAP or POP3 host for inbound mail."
             )
         return cleaned
 

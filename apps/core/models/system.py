@@ -782,7 +782,20 @@ class EmailIdentity(TenantScopedModel):
         default="ssl",
     )
     imap_folder = models.CharField(max_length=120, default="INBOX")
-
+    inbound_protocol = models.CharField(
+        max_length=10,
+        choices=[("imap", "IMAP"), ("pop3", "POP3")],
+        default="imap",
+    )
+    pop3_host = models.CharField(max_length=255, blank=True)
+    pop3_port = models.IntegerField(default=995)
+    pop3_username = models.CharField(max_length=255, blank=True)
+    pop3_password = models.CharField(max_length=500, blank=True)
+    pop3_encryption = models.CharField(
+        max_length=10,
+        choices=[("ssl", "SSL/TLS"), ("tls", "STARTTLS"), ("none", "None")],
+        default="ssl",
+    )
     signature = models.TextField(blank=True)
     is_default = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
@@ -807,6 +820,7 @@ class EmailIdentity(TenantScopedModel):
     def save(self, *args, **kwargs):
         self.smtp_password = encrypt_secret(self.smtp_password)
         self.imap_password = encrypt_secret(self.imap_password)
+        self.pop3_password = encrypt_secret(self.pop3_password)
         super().save(*args, **kwargs)
 
     @property
@@ -816,6 +830,10 @@ class EmailIdentity(TenantScopedModel):
     @property
     def imap_password_plain(self) -> str:
         return decrypt_secret(self.imap_password)
+
+    @property
+    def pop3_password_plain(self) -> str:
+        return decrypt_secret(self.pop3_password)
 
     @property
     def can_send(self) -> bool:

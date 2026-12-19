@@ -625,6 +625,8 @@ def _module_key_scope(request):
 
 def _licensed_identity_modules(request):
     enabled_codes = getattr(request, "enabled_module_codes", None)
+    if getattr(request.user, "is_platform_admin", False):
+        return None
     if enabled_codes is None:
         return None
     if len(enabled_codes) < 2:
@@ -1136,7 +1138,18 @@ def email_identities(request):
                 "total": len(identities),
                 "active": sum(1 for row in identities if row.is_active),
                 "outbound": sum(1 for row in identities if row.can_send),
-                "inbound": sum(1 for row in identities if row.imap_host),
+                "inbound": sum(
+                    1
+                    for row in identities
+                    if (
+                        row.inbound_protocol == "pop3"
+                        and row.pop3_host
+                    )
+                    or (
+                        row.inbound_protocol == "imap"
+                        and row.imap_host
+                    )
+                ),
                 "modules": len({row.module for row in identities}),
             },
             "module_count": len(identity_modules) if identity_modules is not None else len(EMAIL_IDENTITY_MODULES),

@@ -127,6 +127,7 @@ class HelpdeskSetting(TenantScopedModel):
     last_polled_at = models.DateTimeField(null=True, blank=True)
     last_poll_error = models.TextField(blank=True)
     last_uid = models.BigIntegerField(default=0)
+    last_pop_uid = models.CharField(max_length=255, blank=True)
     uid_validity = models.BigIntegerField(null=True, blank=True)
     updated_by = models.IntegerField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)

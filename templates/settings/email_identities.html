@@ -60,8 +60,10 @@
                         {% endif %}
                     </td>
                     <td>
-                        {% if identity.imap_host %}
-                        <span class="badge badge-info"><i class="fas fa-inbox"></i> {{ identity.imap_folder|default:"INBOX" }}</span>
+                        {% if identity.inbound_protocol == "pop3" and identity.pop3_host %}
+                        <span class="badge badge-info"><i class="fas fa-inbox"></i> POP3 · {{ identity.pop3_host }}</span>
+                        {% elif identity.inbound_protocol == "imap" and identity.imap_host %}
+                        <span class="badge badge-info"><i class="fas fa-inbox"></i> IMAP · {{ identity.imap_folder|default:"INBOX" }}</span>
                         {% else %}
                         <span style="color:#94a3b8;">—</span>
                         {% endif %}
@@ -82,7 +84,7 @@
                             <form method="post" action="/settings/email-identities/test/{{ identity.id }}" style="display:inline;">
                                 {% csrf_token %}
                                 <input type="hidden" name="next" value="/settings/email-identities">
-                                <button type="submit" class="btn btn-sm btn-secondary" title="Check SMTP and IMAP and send a test message"><i class="fas fa-vial"></i> Verify</button>
+                                <button type="submit" class="btn btn-sm btn-secondary" title="Check SMTP and selected inbound protocol and send a test message"><i class="fas fa-vial"></i> Verify</button>
                             </form>
                             <form method="post" action="/settings/email-identities/delete/{{ identity.id }}" style="display:inline;" onsubmit="return confirm('Delete the sender identity {{ identity.name|escapejs }}? Messages will fall back to the workspace SMTP server.');">
                                 {% csrf_token %}
@@ -112,7 +114,7 @@
     <div class="card-header"><span><i class="fas fa-circle-info"></i> How routing works</span></div>
     <div style="padding:16px 18px; display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; font-size:13px; color:#475569;">
         <div><strong style="display:block; color:#1e293b; margin-bottom:4px;"><i class="fas fa-paper-plane" style="color:#10b981;"></i> Outbound</strong>The primary active identity for a module sends its notifications. Other modules keep using their own address.</div>
-        <div><strong style="display:block; color:#1e293b; margin-bottom:4px;"><i class="fas fa-inbox" style="color:#3b82f6;"></i> Inbound</strong>An IMAP mailbox on an identity can be polled to create helpdesk tickets and to receive client replies.</div>
+        <div><strong style="display:block; color:#1e293b; margin-bottom:4px;"><i class="fas fa-inbox" style="color:#3b82f6;"></i> Inbound</strong>Choose IMAP or POP3 for mailbox verification. Helpdesk polling currently uses IMAP.</div>
         <div><strong style="display:block; color:#1e293b; margin-bottom:4px;"><i class="fas fa-shield-halved" style="color:#8b5cf6;"></i> Protected</strong>SMTP and IMAP passwords are encrypted before they are stored. Verification never reveals a stored password.</div>
     </div>
 </div>

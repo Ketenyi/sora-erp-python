@@ -166,6 +166,10 @@ sora-erp-python/
 
 ## Documentation
 
+- [docs/SYSTEM_AUDIT_REPORT.md](docs/SYSTEM_AUDIT_REPORT.md) — current audit,
+  mail-server fixes, test results and production limitations
+- [docs/SYSTEM_OVERVIEW.md](docs/SYSTEM_OVERVIEW.md) — detailed system behavior,
+  module inventory, tenant isolation, licensing, security and limitations
 - [docs/SETUP.md](docs/SETUP.md) — environment, database, seeding, troubleshooting
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — request flow, RBAC, module conventions
 - [docs/DATABASE.md](docs/DATABASE.md) — schema strategy, integrity, indexing and migration advice

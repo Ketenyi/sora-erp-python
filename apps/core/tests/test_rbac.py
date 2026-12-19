@@ -313,6 +313,7 @@ class TenantScopedRBACTests(TestCase):
                 "additional_roles": [roles["sales_rep"].id],
             },
             HTTP_HOST="localhost",
+            secure=True,
         )
         self.assertEqual(response.status_code, 302)
         membership.refresh_from_db()
@@ -325,14 +326,22 @@ class TenantScopedRBACTests(TestCase):
                 ).exists()
             )
 
-        response = self.client.get("/settings/multi-roles", HTTP_HOST="localhost")
+        response = self.client.get(
+            "/settings/multi-roles",
+            HTTP_HOST="localhost",
+            secure=True,
+        )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'value="manager" selected')
 
     def test_roles_page_uses_permission_ids_for_licensed_filter(self):
         provision_tenant_rbac(self.tenant_a)
         self.client.force_login(self.user)
-        response = self.client.get("/settings/roles", HTTP_HOST="localhost")
+        response = self.client.get(
+            "/settings/roles",
+            HTTP_HOST="localhost",
+            secure=True,
+        )
         self.assertEqual(response.status_code, 200)
 
     def test_seed_command_requires_workspace_and_does_not_create_users(self):

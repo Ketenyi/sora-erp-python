@@ -54,7 +54,7 @@
                     <div class="detail-item"><div class="detail-label">Email</div><div class="detail-value">{{ settings.company_email|default:"Not set" }}</div></div>
                     <div class="detail-item"><div class="detail-label">Phone</div><div class="detail-value">{{ settings.company_phone|default:"Not set" }}</div></div>
                     <div class="detail-item"><div class="detail-label">Currency</div><div class="detail-value">{{ settings.currency_symbol|default:"KSh" }} ({{ settings.currency_code|default:"KES" }})</div></div>
-                    <div class="detail-item"><div class="detail-label">VAT rate</div><div class="detail-value">{{ settings.vat_rate|default:settings.tax_rate|default:"16" }}%</div></div>
+                    <div class="detail-item"><div class="detail-label">VAT rate</div><div class="detail-value">{{ settings.vat_rate|default:"16" }}%</div></div>
                 </div>
                 <a href="/settings/company" class="btn btn-secondary btn-sm" style="margin-top:14px;"><i class="fas fa-pen"></i> Edit profile</a>
             </div>

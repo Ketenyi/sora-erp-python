@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import imaplib
 import logging
+import poplib
 import re
 from datetime import timedelta
 from email import message_from_bytes
@@ -745,6 +746,26 @@ def _connect(identity: EmailIdentity):
     return mailbox
 
 
+def _connect_pop3(identity: EmailIdentity):
+    if identity.pop3_encryption == "ssl":
+        mailbox = poplib.POP3_SSL(
+            identity.pop3_host,
+            identity.pop3_port or 995,
+            timeout=30,
+        )
+    else:
+        mailbox = poplib.POP3(
+            identity.pop3_host,
+            identity.pop3_port or 110,
+            timeout=30,
+        )
+        if identity.pop3_encryption == "tls":
+            mailbox.stls()
+    mailbox.user(identity.pop3_username)
+    mailbox.pass_(identity.pop3_password_plain)
+    return mailbox
+
+
 def _uid_validity(mailbox) -> int | None:
     value = mailbox.untagged_responses.get("UIDVALIDITY")
     if not value:
@@ -760,8 +781,18 @@ def poll_mailbox(setting: HelpdeskSetting, limit: int = 50) -> dict:
 
     summary = {"processed": 0, "created": 0, "duplicates": 0, "ignored": 0, "errors": 0}
     identity = setting.mailbox_identity
-    if identity is None or not identity.imap_host:
-        setting.last_poll_error = "No IMAP mailbox is linked to the helpdesk settings."
+    if identity is None:
+        setting.last_poll_error = "No mailbox is linked to the helpdesk settings."
+        setting.save(update_fields=["last_poll_error", "updated_at"])
+        return summary
+    if identity.inbound_protocol == "pop3":
+        if not identity.pop3_host:
+            setting.last_poll_error = "No POP3 mailbox is configured."
+            setting.save(update_fields=["last_poll_error", "updated_at"])
+            return summary
+        return _poll_pop3(setting, identity, limit)
+    if not identity.imap_host:
+        setting.last_poll_error = "No IMAP mailbox is configured."
         setting.save(update_fields=["last_poll_error", "updated_at"])
         return summary
 
@@ -824,6 +855,92 @@ def poll_mailbox(setting: HelpdeskSetting, limit: int = 50) -> dict:
         if mailbox is not None:
             try:
                 mailbox.logout()
+            except Exception:
+                pass
+    return summary
+
+
+def _poll_pop3(
+    setting: HelpdeskSetting,
+    identity: EmailIdentity,
+    limit: int,
+) -> dict:
+    """Poll POP3 UIDL entries and ingest messages without deleting server mail."""
+
+    summary = {"processed": 0, "created": 0, "duplicates": 0, "ignored": 0, "errors": 0}
+    mailbox = None
+    try:
+        mailbox = _connect_pop3(identity)
+        status, entries, _octets = mailbox.uidl()
+        if status != b"+OK":
+            raise RuntimeError("POP3 UIDL failed.")
+
+        uidl_rows = []
+        for entry in entries:
+            line = entry.decode("utf-8", "replace")
+            sequence, uid = line.split(None, 1)
+            uidl_rows.append((int(sequence), uid))
+
+        previous_uid = (setting.last_pop_uid or "").strip()
+        if previous_uid:
+            previous_index = next(
+                (
+                    index
+                    for index, (_sequence, uid) in enumerate(uidl_rows)
+                    if uid == previous_uid
+                ),
+                None,
+            )
+            candidates = (
+                uidl_rows[previous_index + 1 :]
+                if previous_index is not None
+                else uidl_rows[-limit:]
+            )
+        else:
+            candidates = uidl_rows[-limit:]
+
+        for sequence, uid in candidates:
+            status, lines, _octets = mailbox.retr(sequence)
+            if status != b"+OK":
+                continue
+            raw = b"\r\n".join(lines) + b"\r\n"
+            result = ingest_email(identity, raw, setting=setting)
+            if result["status"] == "processed":
+                summary["processed"] += 1
+                summary["created"] += int(bool(result.get("created")))
+            elif result["status"] == "duplicate":
+                summary["duplicates"] += 1
+            else:
+                summary["ignored"] += 1
+            setting.last_pop_uid = uid
+            setting.last_uid = sequence
+            setting.save(
+                update_fields=["last_pop_uid", "last_uid", "updated_at"]
+            )
+
+        setting.last_polled_at = timezone.now()
+        setting.last_poll_error = ""
+        setting.save(
+            update_fields=[
+                "last_polled_at",
+                "last_poll_error",
+                "last_uid",
+                "last_pop_uid",
+                "updated_at",
+            ]
+        )
+    except Exception as exc:
+        logger.exception("Helpdesk POP3 mailbox poll failed")
+        summary["errors"] += 1
+        setting.last_polled_at = timezone.now()
+        setting.last_poll_error = str(exc)[:4000]
+        setting.save(
+            update_fields=["last_polled_at", "last_poll_error", "updated_at"]
+        )
+    finally:
+        if mailbox is not None:
+            try:
+                mailbox.quit()
             except Exception:
                 pass
     return summary
