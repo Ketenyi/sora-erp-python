@@ -45,6 +45,8 @@
 <form method="post" action="/purchasing/goods-receipts/store" id="receiptForm">
     {% csrf_token %}
     <input type="hidden" name="purchase_order_id" value="{{ selected_po.id }}">
+    {{ form.idempotency_key }}
+    {{ form.idempotency_key.errors }}
 
     {% if form.errors %}
     <div class="alert alert-error">

@@ -324,7 +324,7 @@ def dashboard(request):
         request,
         "project_management/dashboard.html",
         {
-            "page_title": "Project Management - SORA ERP",
+            "page_title": "Project Management - Velldot ERP",
             "stats": {
                 "projects": len(projects),
                 "active": len(active_projects),
@@ -377,7 +377,7 @@ def portfolio(request):
         request,
         "project_management/portfolio.html",
         {
-            "page_title": "Project Portfolio - SORA ERP",
+            "page_title": "Project Portfolio - Velldot ERP",
             "page_obj": page_obj,
             "rows": rows,
             "search_query": query,
@@ -431,7 +431,7 @@ def project_create(request):
     return render(
         request,
         "project_management/project_form.html",
-        {"page_title": "Create Project - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "Create Project - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -478,7 +478,7 @@ def project_edit(request, pk):
         request,
         "project_management/project_form.html",
         {
-            "page_title": f"Edit {project.project_code} - SORA ERP",
+            "page_title": f"Edit {project.project_code} - Velldot ERP",
             "form": form,
             "project": project,
             "is_edit": True,
@@ -531,7 +531,7 @@ def project_detail(request, pk):
         request,
         "project_management/project_detail.html",
         {
-            "page_title": f"{project.project_code} - SORA ERP",
+            "page_title": f"{project.project_code} - Velldot ERP",
             "project": project,
             "financials": financials,
             "summary": summary,
@@ -604,7 +604,7 @@ def tender(request):
         request,
         "project_management/tender.html",
         {
-            "page_title": "Tenders & Gantt - SORA ERP",
+            "page_title": "Tenders & Gantt - Velldot ERP",
             "rows": rows,
             "pipeline": money(pipeline),
             "can_approve": _access(request).can("projects", "approve"),
@@ -1036,7 +1036,7 @@ def my_tasks(request):
         request,
         "project_management/my_tasks.html",
         {
-            "page_title": "My Work - SORA ERP",
+            "page_title": "My Work - Velldot ERP",
             "employee": employee,
             "tasks": tasks,
             "status_filter": request.GET.get("status") or "",
@@ -1111,7 +1111,7 @@ def mom_create(request, pk):
     return render(
         request,
         "project_management/mom_form.html",
-        {"page_title": "New MOM - SORA ERP", "project": project, "form": form, "is_edit": False},
+        {"page_title": "New MOM - Velldot ERP", "project": project, "form": form, "is_edit": False},
     )
 
 
@@ -1141,7 +1141,7 @@ def mom_edit(request, pk, mom_id):
         request,
         "project_management/mom_form.html",
         {
-            "page_title": "Edit MOM - SORA ERP", "project": project, "mom": mom,
+            "page_title": "Edit MOM - Velldot ERP", "project": project, "mom": mom,
             "form": form, "is_edit": True,
         },
     )
@@ -1183,7 +1183,7 @@ def _approval_sent_page(request, project, title, action_label, approval_url, exp
         request,
         "project_management/approval_sent.html",
         {
-            "page_title": "Approval Link Created - SORA ERP",
+            "page_title": "Approval Link Created - Velldot ERP",
             "project": project,
             "title": title,
             "action_label": action_label,
@@ -1230,7 +1230,7 @@ def mom_send(request, pk, mom_id):
         f"Meeting date: {mom.meeting_date:%d %B %Y}\n\n"
         f"Review and approve online (no login required):\n{approval_url}\n\n"
         f"This single-use link expires on {timezone.localtime(link.expires_at):%d %b %Y %H:%M}.\n\n"
-        "SORA ERP · Project Management"
+        "Velldot ERP · Project Management"
     )
     attachment = (
         f"MOM-{project.project_code}-{mom.id}.pdf", mom_pdf(project, mom), "application/pdf"
@@ -1323,7 +1323,7 @@ def change_request_create(request, pk):
         request,
         "project_management/change_request_form.html",
         {
-            "page_title": "New Change Request - SORA ERP", "project": project,
+            "page_title": "New Change Request - Velldot ERP", "project": project,
             "form": form, "is_edit": False,
         },
     )
@@ -1394,7 +1394,7 @@ def change_request_send(request, pk, cr_id):
         f"Schedule impact: {cr.schedule_impact_days} day(s)\n\n"
         f"Review and decide online (no login required):\n{approval_url}\n\n"
         f"This single-use link expires on {timezone.localtime(link.expires_at):%d %b %Y %H:%M}.\n\n"
-        "SORA ERP · Project Management"
+        "Velldot ERP · Project Management"
     )
     sent, error = send_pm_email(subject, intro, form.cleaned_data["email"])
     if sent:
@@ -1468,7 +1468,7 @@ def approvals_hub(request):
         request,
         "project_management/approvals.html",
         {
-            "page_title": "MOM & Approvals - SORA ERP",
+            "page_title": "MOM & Approvals - Velldot ERP",
             "moms": moms,
             "change_requests": crs,
             "recent_links": recent_links,
@@ -1504,7 +1504,7 @@ def project_send_uat(request, pk):
         f"Project: {project.project_code} · {project.project_name}\n\n"
         f"Accept UAT online (no login required):\n{approval_url}\n\n"
         f"This single-use link expires on {timezone.localtime(link.expires_at):%d %b %Y %H:%M}.\n\n"
-        "SORA ERP · Project Management"
+        "Velldot ERP · Project Management"
     )
     sent, error = send_pm_email(subject, intro, form.cleaned_data["email"])
     if sent:
@@ -1529,7 +1529,7 @@ def approval(request, token):
         return render(
             request,
             "project_management/public_approval.html",
-            {"invalid": True, "page_title": "Invalid Approval Link - SORA ERP"},
+            {"invalid": True, "page_title": "Invalid Approval Link - Velldot ERP"},
             status=404,
         )
     with tenant_context(link.tenant):
@@ -1542,7 +1542,7 @@ def _approval_response(request, link):
         return render(
             request,
             "project_management/public_approval.html",
-            {"invalid": True, "page_title": "Invalid Approval Link - SORA ERP"},
+            {"invalid": True, "page_title": "Invalid Approval Link - Velldot ERP"},
             status=404,
         )
 
@@ -1565,7 +1565,7 @@ def _approval_response(request, link):
         return render(
             request,
             "project_management/public_approval.html",
-            {"invalid": True, "page_title": "Invalid Approval Link - SORA ERP"},
+            {"invalid": True, "page_title": "Invalid Approval Link - Velldot ERP"},
             status=404,
         )
 
@@ -1618,7 +1618,7 @@ def _approval_response(request, link):
                 request,
                 "project_management/public_approval.html",
                 {
-                    "page_title": "Decision Recorded - SORA ERP",
+                    "page_title": "Decision Recorded - Velldot ERP",
                     "project": project,
                     "link": link,
                     "entity": entity,
@@ -1703,7 +1703,7 @@ def team(request, pk):
         request,
         "project_management/team.html",
         {
-            "page_title": f"Team · {project.project_code} - SORA ERP",
+            "page_title": f"Team · {project.project_code} - Velldot ERP",
             "project": project,
             "members": members,
             "form": form,
@@ -1816,7 +1816,7 @@ def timesheets(request, pk):
         request,
         "project_management/timesheets.html",
         {
-            "page_title": f"Timesheets · {project.project_code} - SORA ERP",
+            "page_title": f"Timesheets · {project.project_code} - Velldot ERP",
             "project": project,
             "entries": entries,
             "form": form,
@@ -1940,7 +1940,7 @@ def expenses(request, pk):
         request,
         "project_management/expenses.html",
         {
-            "page_title": f"Field Expenses · {project.project_code} - SORA ERP",
+            "page_title": f"Field Expenses · {project.project_code} - Velldot ERP",
             "project": project,
             "rows": rows,
             "form": form,
@@ -2049,7 +2049,7 @@ def expenses_all(request):
         request,
         "project_management/expenses_all.html",
         {
-            "page_title": "Field Expenses - SORA ERP",
+            "page_title": "Field Expenses - Velldot ERP",
             "page_obj": page_obj,
             "rows": page_rows,
             "projects": projects,
@@ -2096,7 +2096,7 @@ def audit_log(request, pk=None):
         request,
         "project_management/audit.html",
         {
-            "page_title": "Audit Trail - SORA ERP",
+            "page_title": "Audit Trail - Velldot ERP",
             "project": project,
             "page_obj": page_obj,
             "rows": rows,
@@ -2133,7 +2133,7 @@ def handover_index(request):
         request,
         "project_management/handover_index.html",
         {
-            "page_title": "Project Handovers - SORA ERP",
+            "page_title": "Project Handovers - Velldot ERP",
             "handovers": handovers,
         },
     )
@@ -2234,7 +2234,7 @@ def handover_project(request, pk):
         request,
         "project_management/handover_form.html",
         {
-            "page_title": f"Handover · {project.project_code} - SORA ERP",
+            "page_title": f"Handover · {project.project_code} - Velldot ERP",
             "project": project,
             "form": form,
             "open_tasks": open_tasks,
@@ -2257,7 +2257,7 @@ def handover_detail(request, handover_id):
         request,
         "project_management/handover_detail.html",
         {
-            "page_title": f"Handover #{handover.id} - SORA ERP",
+            "page_title": f"Handover #{handover.id} - Velldot ERP",
             "handover": handover,
             "project": project,
             "items": items,
@@ -2296,7 +2296,7 @@ def scorecards(request):
         request,
         "project_management/scorecards.html",
         {
-            "page_title": "Resource Scorecards - SORA ERP",
+            "page_title": "Resource Scorecards - Velldot ERP",
             "rows": rows,
             "average_score": average,
             "top_performer": rows[0] if rows else None,
@@ -2370,7 +2370,7 @@ def sla_hub(request):
         request,
         "project_management/sla_hub.html",
         {
-            "page_title": "SLA & Support Hub - SORA ERP",
+            "page_title": "SLA & Support Hub - Velldot ERP",
             "contracts": contracts,
             "active_count": len(active_contracts),
             "monthly_value": money(monthly_value),
@@ -2419,7 +2419,7 @@ def sla_contract_create(request):
         request,
         "project_management/sla_contract_form.html",
         {
-            "page_title": "New SLA Contract - SORA ERP",
+            "page_title": "New SLA Contract - Velldot ERP",
             "form": form,
             "is_edit": False,
         },
@@ -2457,7 +2457,7 @@ def sla_contract_edit(request, contract_id):
         request,
         "project_management/sla_contract_form.html",
         {
-            "page_title": f"Edit {contract.contract_number} - SORA ERP",
+            "page_title": f"Edit {contract.contract_number} - Velldot ERP",
             "form": form,
             "contract": contract,
             "is_edit": True,
@@ -2485,7 +2485,7 @@ def sla_contract_detail(request, contract_id):
         request,
         "project_management/sla_contract_detail.html",
         {
-            "page_title": f"{contract.contract_number} - SORA ERP",
+            "page_title": f"{contract.contract_number} - Velldot ERP",
             "contract": contract,
             "project": project,
             "tickets": tickets,
@@ -2585,7 +2585,7 @@ def sla_tickets(request):
         request,
         "project_management/sla_tickets.html",
         {
-            "page_title": "SLA Tickets - SORA ERP",
+            "page_title": "SLA Tickets - Velldot ERP",
             "page_obj": page_obj,
             "rows": rows,
             "contracts": SlaContract.objects.all().order_by("contract_number"),
@@ -2648,7 +2648,7 @@ def sla_ticket_create(request):
         request,
         "project_management/sla_ticket_form.html",
         {
-            "page_title": "New SLA Ticket - SORA ERP",
+            "page_title": "New SLA Ticket - Velldot ERP",
             "form": form,
         },
     )
@@ -2669,7 +2669,7 @@ def sla_ticket_detail(request, ticket_id):
         request,
         "project_management/sla_ticket_detail.html",
         {
-            "page_title": f"{ticket.ticket_number} - SORA ERP",
+            "page_title": f"{ticket.ticket_number} - Velldot ERP",
             "ticket": ticket,
             "contract": contract,
             "project": project,
@@ -2803,7 +2803,7 @@ def health_checks(request):
         request,
         "project_management/health_checks.html",
         {
-            "page_title": "Preventive Health Checks - SORA ERP",
+            "page_title": "Preventive Health Checks - Velldot ERP",
             "page_obj": page_obj,
             "rows": rows,
             "contracts": SlaContract.objects.all().order_by("contract_number"),
@@ -2941,7 +2941,7 @@ def analytics(request):
         request,
         "project_management/analytics.html",
         {
-            "page_title": "Analytics - SORA ERP",
+            "page_title": "Analytics - Velldot ERP",
             "overview": overview,
             "status_chart": status_chart,
             "task_chart": task_chart,
@@ -2977,7 +2977,7 @@ def analytics_query(request):
         request,
         "project_management/analytics_query.html",
         {
-            "page_title": "Query Builder - SORA ERP",
+            "page_title": "Query Builder - Velldot ERP",
             "result": result,
             "filters": filters,
             "datasets": DATASETS,
@@ -3028,7 +3028,7 @@ def reports(request):
         request,
         "project_management/reports.html",
         {
-            "page_title": "Saved Reports - SORA ERP",
+            "page_title": "Saved Reports - Velldot ERP",
             "reports": reports_rows,
             "can_create": _access(request).can("projects", "create"),
         },
@@ -3106,7 +3106,7 @@ def report_detail(request, report_id):
         request,
         "project_management/report_detail.html",
         {
-            "page_title": f"{report.name} - SORA ERP",
+            "page_title": f"{report.name} - Velldot ERP",
             "report": report,
             "result": result,
             "filters_text": _report_filters_text(result),
@@ -3140,7 +3140,7 @@ def report_pdf_download(request, report_id):
     ]
     content = report_pdf(
         report.name,
-        f"SORA ERP · {result['dataset_label']}",
+        f"Velldot ERP · {result['dataset_label']}",
         [result["dimension_label"], result["metric_label"], "% of max"],
         rows,
         _report_filters_text(result),
@@ -3164,7 +3164,7 @@ def report_dispatch(request, report_id):
     csv_content = _report_csv(report, result)
     pdf_content = report_pdf(
         report.name,
-        f"SORA ERP · {result['dataset_label']}",
+        f"Velldot ERP · {result['dataset_label']}",
         [result["dimension_label"], result["metric_label"], "% of max"],
         [
             [row["label"], f"{row['value']:,.2f}", f"{row['percent']}%"]
@@ -3176,10 +3176,10 @@ def report_dispatch(request, report_id):
     sent = 0
     for recipient in recipients:
         ok, error = send_pm_email(
-            subject=f"SORA PM report · {report.name}",
+            subject=f"Velldot PM report · {report.name}",
             body=(
                 f"Hello,\n\nPlease find attached the scheduled PM report “{report.name}”.\n\n"
-                f"{_report_filters_text(result)}\n\nRegards,\nSORA ERP"
+                f"{_report_filters_text(result)}\n\nRegards,\nVelldot ERP"
             ),
             recipient=recipient,
             attachments=[
@@ -3343,7 +3343,7 @@ def dashboards(request):
         request,
         "project_management/dashboards.html",
         {
-            "page_title": "My Dashboards - SORA ERP",
+            "page_title": "My Dashboards - Velldot ERP",
             "dashboards": dashboards_rows,
         },
     )
@@ -3370,7 +3370,7 @@ def dashboard_create(request):
         request,
         "project_management/dashboard_form.html",
         {
-            "page_title": "New Dashboard - SORA ERP",
+            "page_title": "New Dashboard - Velldot ERP",
             "form": form,
             "is_edit": False,
             "widget_choices": WIDGET_CHOICES,
@@ -3403,7 +3403,7 @@ def dashboard_edit(request, dashboard_id):
         request,
         "project_management/dashboard_form.html",
         {
-            "page_title": f"Edit {dashboard.title} - SORA ERP",
+            "page_title": f"Edit {dashboard.title} - Velldot ERP",
             "form": form,
             "dashboard": dashboard,
             "is_edit": True,
@@ -3422,7 +3422,7 @@ def dashboard_detail(request, dashboard_id):
         request,
         "project_management/dashboard_detail.html",
         {
-            "page_title": f"{dashboard.title} - SORA ERP",
+            "page_title": f"{dashboard.title} - Velldot ERP",
             "dashboard": dashboard,
             "widgets": _widget_payloads(request.user, widget_keys),
         },
@@ -3456,7 +3456,7 @@ def license_features(request):
         request,
         "project_management/license.html",
         {
-            "page_title": "PM Licence & Features - SORA ERP",
+            "page_title": "PM Licence & Features - Velldot ERP",
             "flags": flags,
             "grouped": grouped,
             "enabled_count": sum(1 for flag in flags if flag.enabled),

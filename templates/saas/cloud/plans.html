@@ -1,13 +1,13 @@
 {% extends "saas/cloud/base.html" %}
 {% load humanize %}
 
-{% block title %}Plans & pricing — SORA Cloud{% endblock %}
+{% block title %}Plans & pricing — Velldot Cloud{% endblock %}
 {% block crumb %}Plans &amp; pricing{% endblock %}
 
 {% block content %}
 <div class="cloud-page-head">
     <h1>Plans &amp; pricing</h1>
-    <p>Commercial bundles shown on the public pricing page and used for manual billing.</p>
+    <p>Bundles are priced from included module rates per active workspace user.</p>
     <div class="actions">
         <a href="/pricing" target="_blank" rel="noopener" class="cloud-btn"><i class="fas fa-eye"></i> Preview public pricing</a>
     </div>
@@ -36,10 +36,10 @@
                         <div class="cloud-muted">{{ row.plan.code }} · {{ row.plan.tagline }}</div>
                     </td>
                     <td>
-                        <strong>{{ platform.default_currency|default:"KES" }} {{ row.plan.monthly_price|floatformat:0|intcomma }}</strong>
-                        <div class="cloud-muted">per month</div>
+                        <strong>{{ platform.default_currency|default:"KES" }} {{ row.monthly_user_rate|floatformat:0|intcomma }}</strong>
+                        <div class="cloud-muted">per user / month</div>
                         <div style="font-size:10.5px;color:#16a34a;font-weight:700;margin-top:3px;">
-                            {{ platform.default_currency|default:"KES" }} {{ row.plan.yearly_price|floatformat:0|intcomma }} / year
+                            {{ platform.default_currency|default:"KES" }} {{ row.yearly_user_rate|floatformat:0|intcomma }} / user / year
                         </div>
                     </td>
                     <td>{% if row.plan.max_users %}{{ row.plan.max_users }}{% else %}Unlimited{% endif %}</td>
@@ -67,7 +67,7 @@
 </div>
 
 <p class="cloud-muted" style="margin-top:10px;">
-    Changing a plan's price does not alter already-recorded payments. New renewals and billing calculations use the
-    updated price. Plans marked inactive are hidden from the public site and cannot be selected for renewal.
+    New renewals multiply included module rates by active workspace users. Existing payments remain unchanged.
+    Plans marked inactive are hidden from the public site and cannot be selected for renewal.
 </p>
 {% endblock %}

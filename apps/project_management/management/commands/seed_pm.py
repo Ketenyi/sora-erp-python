@@ -26,10 +26,16 @@ from apps.core.models import (
     SlaContract,
     SlaHealthCheck,
     SlaTicket,
-    User,
 )
-from apps.core.tenancy import default_tenant, tenant_context
+from apps.core.management.helpers import (
+    active_workspace_admin,
+    add_tenant_argument,
+    require_demo_workspace,
+    resolve_tenant,
+)
+from apps.core.tenancy import tenant_context
 from apps.project_management.services import ensure_feature_flags
+from apps.saas.models import SaasModule
 
 DEMO_PROJECT_CODE = "PRJ-2026-001"
 
@@ -41,15 +47,22 @@ def money(value) -> Decimal:
 class Command(BaseCommand):
     help = "Create a demo project portfolio, tasks, approvals, expenses and SLA contracts."
 
+    def add_arguments(self, parser):
+        add_tenant_argument(parser)
+
     def handle(self, *args, **options):
-        tenant = default_tenant()
-        if tenant is None:
-            raise CommandError("No workspace exists. Apply migrations before seeding.")
+        tenant = resolve_tenant(options["tenant"])
+        require_demo_workspace(tenant)
+        module = SaasModule.objects.filter(code="SORA_PROJECTS").first()
+        if module is None:
+            raise CommandError("The SORA_PROJECTS catalogue entry is missing.")
+        if not module.is_available:
+            raise CommandError("The SORA_PROJECTS catalogue entry is unavailable.")
         with tenant_context(tenant):
-            self._seed()
+            self._seed(tenant)
 
     @transaction.atomic
-    def _seed(self):
+    def _seed(self, tenant):
         ensure_feature_flags()
 
         if Project.objects.filter(project_code=DEMO_PROJECT_CODE).exists():
@@ -58,9 +71,9 @@ class Command(BaseCommand):
             ))
             return
 
-        admin = User.objects.filter(role="admin").order_by("id").first() or User.objects.first()
+        admin = active_workspace_admin(tenant)
         if admin is None:
-            raise CommandError("Create at least one user before seeding the project module.")
+            raise CommandError("The selected workspace has no active owner or admin.")
 
         employees = list(Employee.objects.filter(status="active").order_by("id")[:5])
         if len(employees) < 2:
@@ -354,7 +367,7 @@ class Command(BaseCommand):
             project_id=p1.id,
             title="Weekly delivery review — sprint 8",
             meeting_date=today - timedelta(days=14),
-            attendees="SORA delivery team, Nairobi Water project board",
+            attendees="Velldot delivery team, Nairobi Water project board",
             agenda="Sprint progress, billing integration blocker, UAT readiness.",
             minutes=(
                 "The team reviewed sprint 8 progress. The self-service API is 60% complete. "
@@ -373,7 +386,7 @@ class Command(BaseCommand):
             project_id=p1.id,
             title="Go-live readiness review",
             meeting_date=today - timedelta(days=2),
-            attendees="SORA delivery team, client operations",
+            attendees="Velldot delivery team, client operations",
             agenda="Cutover plan, training schedule, support model.",
             minutes=(
                 "Current runbook covers cutover steps, rollback and support escalation. "
@@ -389,7 +402,7 @@ class Command(BaseCommand):
             project_id=p2.id,
             title="Warehouse automation checkpoint",
             meeting_date=today - timedelta(days=30),
-            attendees="Twiga logistics operations, SORA automation team",
+            attendees="Twiga logistics operations, Velldot automation team",
             agenda="Conveyor build progress and site readiness.",
             minutes="Conveyor controls are 70% complete. Site power upgrades are complete. Testing starts next month.",
             decisions="Integration testing begins after the conveyor build finishes.",
@@ -537,7 +550,7 @@ class Command(BaseCommand):
             project_id=p4.id,
             contract_number="SLA-2026-001",
             title="Internal Data Platform — Managed Support",
-            client_name="SORA Internal",
+            client_name="Velldot Internal",
             start_date=today - timedelta(days=330),
             end_date=today + timedelta(days=35),
             support_tier="priority",

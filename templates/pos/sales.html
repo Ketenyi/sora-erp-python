@@ -103,7 +103,7 @@
                         {% if sale.client %}{{ sale.client.company_name }}{% elif sale.customer_name %}{{ sale.customer_name }}{% else %}<span class="text-muted">Walk-in</span>{% endif %}
                         {% if sale.customer_phone %}<div class="text-muted" style="font-size:11px;">{{ sale.customer_phone }}</div>{% endif %}
                     </td>
-                    <td>{{ sale.cashier_name }}</td>
+                    <td>{{ sale.operator_name|default:sale.cashier_name }}</td>
                     <td class="text-right">{{ sale.item_count|floatformat:0 }}</td>
                     <td>{{ sale.payment_label }}</td>
                     <td class="text-right money">

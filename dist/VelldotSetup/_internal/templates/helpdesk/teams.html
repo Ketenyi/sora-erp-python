@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/module.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-people-group"></i> Support teams</h1>
+        <p>Organize service ownership into team queues and assign agents from the right group.</p>
+    </div>
+    <div class="page-actions">
+        <a href="/helpdesk/settings/teams/new" class="btn btn-primary"><i class="fas fa-plus"></i> New team</a>
+        <a href="/helpdesk/settings" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Helpdesk settings</a>
+    </div>
+</div>
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead><tr><th>Team</th><th>Members</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+                {% for team in teams %}
+                <tr>
+                    <td><strong>{{ team.name }}</strong>{% if team.description %}<div class="text-muted" style="font-size:11px;">{{ team.description|truncatechars:100 }}</div>{% endif %}</td>
+                    <td>{% for name in team.member_names %}<span class="badge badge-secondary">{{ name }}</span> {% empty %}<span class="text-muted">No members</span>{% endfor %}</td>
+                    <td>{% if team.is_active %}<span class="badge badge-success">Active</span>{% else %}<span class="badge badge-secondary">Inactive</span>{% endif %}</td>
+                    <td><a href="/helpdesk/settings/teams/{{ team.id }}/edit" class="btn btn-sm btn-secondary"><i class="fas fa-pen"></i> Edit</a></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="4"><div class="empty-state"><i class="fas fa-people-group"></i><p>No support teams yet. Create teams such as Service Desk, Infrastructure, or Applications.</p></div></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

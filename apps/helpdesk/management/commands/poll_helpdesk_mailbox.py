@@ -2,7 +2,7 @@
 
 Run from cron / Task Scheduler every few minutes, for example:
 
-    */2 * * * * cd /srv/sora && .venv/bin/python manage.py poll_helpdesk_mailbox
+    */2 * * * * cd /srv/Velldot && .venv/bin/python manage.py poll_helpdesk_mailbox
 
 Use ``--tenant`` to drain one workspace or omit it to poll every active
 workspace mailbox in the control plane.

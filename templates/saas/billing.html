@@ -6,17 +6,17 @@
 {% block content %}
 {% if no_workspace %}
 <div class="card" style="max-width:640px;margin:40px auto;padding:34px;text-align:center;">
-    <div style="width:56px;height:56px;border-radius:16px;background:#fff8cc;color:#a16207;display:grid;place-items:center;font-size:22px;margin:0 auto 16px;">
+    <div style="width:56px;height:56px;border-radius:16px;background:#eaf2ff;color:#0759D1;display:grid;place-items:center;font-size:22px;margin:0 auto 16px;">
         <i class="fas fa-building-circle-exclamation"></i>
     </div>
     <h1 style="font-size:20px;margin-bottom:8px;">No workspace linked to this login</h1>
     <p style="color:#64748b;font-size:13px;line-height:1.7;max-width:440px;margin:0 auto 20px;">
-        Your account is active but it is not a member of any SORA workspace yet. Ask your workspace
+        Your account is active but it is not a member of any Velldot workspace yet. Ask your workspace
         administrator to invite you, or start a new trial workspace.
     </p>
     <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
         {% if saas.is_platform_admin %}
-        <a href="/cloud/" class="btn btn-primary"><i class="fas fa-cloud"></i> Open SORA Cloud</a>
+        <a href="/cloud/" class="btn btn-primary"><i class="fas fa-cloud"></i> Open Velldot Cloud</a>
         {% endif %}
         <a href="/signup" class="btn btn-secondary"><i class="fas fa-rocket"></i> Start a new trial</a>
         <a href="/logout" class="btn btn-secondary"><i class="fas fa-sign-out-alt"></i> Sign out</a>
@@ -96,13 +96,17 @@
                 <div style="text-align:right;">
                     <div class="plan-price">
                         {% if tenant.plan %}
-                            {{ tenant.currency }} {{ tenant.plan.monthly_price|floatformat:0|intcomma }}<span>/mo</span>
+                            {% if tenant.billing_cycle == "yearly" %}
+                                {{ tenant.currency }} {{ current_yearly_total|floatformat:0|intcomma }}<span>/year</span>
+                            {% else %}
+                                {{ tenant.currency }} {{ current_monthly_total|floatformat:0|intcomma }}<span>/month</span>
+                            {% endif %}
                         {% else %}
                             Trial
                         {% endif %}
                     </div>
                     <div style="color:#94a3b8;font-size:10.5px;margin-top:2px;">
-                        {% if tenant.plan.max_users %}{{ tenant.max_users }} seats{% else %}Unlimited seats{% endif %}
+                        {{ active_user_count }} active user{{ active_user_count|pluralize }} · per user / month{% if tenant.billing_cycle == "yearly" %} · 10 months charged{% endif %}
                     </div>
                 </div>
             </div>
@@ -236,13 +240,23 @@
             </div>
             <div style="padding:20px;">
                 <p style="color:#64748b;font-size:12px;line-height:1.65;margin-top:0;">
-                    Run this workspace on your own address. Add the hostname, publish the DNS TXT record
-                    below, then check verification. Only domains that prove DNS ownership are routed.
+                    Run this workspace on your own address. Custom domains are available only while
+                    the workspace has an active paid subscription. Add the hostname, publish the DNS
+                    TXT record below, then check verification.
                 </p>
-                {% if locked %}
+                {% if platform_url %}
+                <p style="color:#64748b;font-size:12px;line-height:1.65;">
+                    Standard workspace address:
+                    <a href="{{ platform_url }}/login" style="color:#126ef5;font-weight:700;">{{ platform_url }}/login</a>.
+                    Tenant sign-in uses this shared Velldot platform address until a paid custom domain is activated.
+                </p>
+                {% endif %}
+                {% if not custom_domains_enabled %}
                 <div class="billing-empty" style="padding:16px;">
                     <i class="fas fa-lock"></i>
-                    Domain settings are read-only until the subscription is renewed.
+                    Custom domains require an active paid subscription. Your workspace remains
+                    available at its Velldot address during the trial. You can remove an existing
+                    custom domain at any time.
                 </div>
                 {% else %}
                 <form method="post" action="/billing/domains/add/" class="billing-form">
@@ -305,7 +319,7 @@
                                     {% endif %}
                                 </td>
                                 <td style="text-align:right;white-space:nowrap;">
-                                    {% if not locked %}
+                                    {% if custom_domains_enabled %}
                                     <form method="post" action="/billing/domains/{{ domain.id }}/verify/" style="display:inline;">
                                         {% csrf_token %}
                                         <button type="submit" class="btn btn-sm btn-secondary" title="Check DNS">
@@ -336,7 +350,7 @@
                 {% else %}
                 <div class="billing-empty" style="padding:16px;">
                     <i class="fas fa-globe"></i>
-                    No custom domains yet. Your workspace stays available on the SORA address.
+                    No custom domains yet. Your workspace stays available on the Velldot address.
                 </div>
                 {% endif %}
             </div>

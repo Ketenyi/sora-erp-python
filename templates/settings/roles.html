@@ -4,7 +4,7 @@
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/module.css' %}">{% endblock %}
 {% block content %}
 <div class="page-head">
-    <div><h1><i class="fas fa-user-shield"></i> Roles &amp; Permissions</h1><p>Define roles and decide which actions each role can perform in every module.</p></div>
+    <div><h1><i class="fas fa-user-shield"></i> {{ scope_label }} Roles &amp; Permissions</h1><p>Define roles using only the permissions available to this workspace.</p></div>
     <div class="page-actions"><a href="/settings/roles/create" class="btn btn-primary"><i class="fas fa-plus"></i> New role</a><a href="/settings" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Settings</a></div>
 </div>
 {% include "settings/_nav.html" %}

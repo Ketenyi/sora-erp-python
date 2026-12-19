@@ -1,8 +1,8 @@
 /* assets/css/style.css */
 :root {
-    --gold: #FFD700;
-    --gold-dark: #DAA520;
-    --gold-light: #FFE55C;
+    --brand-blue: #126EF5;
+    --brand-blue-dark: #0759D1;
+    --brand-blue-light: #63A0FF;
     --black: #000000;
     --black-light: #1A1A1A;
     --black-lighter: #333333;
@@ -32,7 +32,7 @@ body {
 /* Header */
 .header {
     background: var(--black);
-    color: var(--gold);
+    color: var(--brand-blue);
     padding: 1rem 2rem;
     box-shadow: 0 2px 10px rgba(0,0,0,0.1);
     display: flex;
@@ -51,7 +51,7 @@ body {
 }
 
 .logo span {
-    color: var(--gold);
+    color: var(--brand-blue);
     font-weight: 800;
 }
 
@@ -62,7 +62,7 @@ body {
 }
 
 .user-name {
-    color: var(--gold);
+    color: var(--brand-blue);
 }
 
 /* Sidebar */
@@ -99,19 +99,19 @@ body {
 
 .sidebar-menu li a i {
     width: 24px;
-    color: var(--gold);
+    color: var(--brand-blue);
 }
 
 .sidebar-menu li a:hover {
-    background: var(--gold);
+    background: var(--brand-blue);
     color: var(--black);
     padding-left: 2rem;
 }
 
 .sidebar-menu li.active a {
-    background: var(--gold);
+    background: var(--brand-blue);
     color: var(--black);
-    border-right: 3px solid var(--gold-dark);
+    border-right: 3px solid var(--brand-blue-dark);
 }
 
 /* Main Content */
@@ -137,7 +137,7 @@ body {
 }
 
 .card-header {
-    border-bottom: 2px solid var(--gold);
+    border-bottom: 2px solid var(--brand-blue);
     padding-bottom: 0.75rem;
     margin-bottom: 1.25rem;
     font-size: 1.125rem;
@@ -167,18 +167,18 @@ body {
 }
 
 .btn-primary {
-    background: var(--gold);
-    color: var(--black);
+    background: var(--brand-blue);
+    color: #fff;
 }
 
 .btn-primary:hover {
-    background: var(--gold-dark);
+    background: var(--brand-blue-dark);
     transform: translateY(-1px);
 }
 
 .btn-secondary {
     background: var(--black);
-    color: var(--gold);
+    color: var(--brand-blue);
 }
 
 .btn-secondary:hover {
@@ -219,7 +219,7 @@ body {
 
 .table th {
     background: var(--black);
-    color: var(--gold);
+    color: var(--brand-blue);
     font-weight: 600;
     font-size: 0.875rem;
 }
@@ -281,8 +281,8 @@ body {
 
 .form-control:focus {
     outline: none;
-    border-color: var(--gold);
-    box-shadow: 0 0 0 3px rgba(255, 215, 0, 0.1);
+    border-color: var(--brand-blue);
+    box-shadow: 0 0 0 3px rgba(18, 110, 245, 0.1);
 }
 
 select.form-control {
@@ -305,7 +305,7 @@ textarea.form-control {
     background: var(--white);
     padding: 1.5rem;
     border-radius: 12px;
-    border-left: 4px solid var(--gold);
+    border-left: 4px solid var(--brand-blue);
     box-shadow: 0 2px 4px rgba(0,0,0,0.08);
     transition: all 0.3s;
 }
@@ -318,7 +318,7 @@ textarea.form-control {
 .stat-value {
     font-size: 2rem;
     font-weight: bold;
-    color: var(--gold);
+    color: var(--brand-blue);
     line-height: 1;
 }
 

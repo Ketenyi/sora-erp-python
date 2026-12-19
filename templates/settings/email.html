@@ -47,13 +47,15 @@
                     <a href="/settings/email-templates" class="btn btn-secondary" style="width:100%; margin-top:8px;">Manage templates</a>
                 </div>
             </div>
+            {% if sender_identity_available %}
             <div class="card">
                 <div class="card-header"><span><i class="fas fa-at"></i> Module senders</span><span class="badge badge-info">{{ identity_count }}</span></div>
                 <div style="padding:16px 18px; font-size:12px; color:#64748b; line-height:1.7;">
-                    Give modules their own no-reply addresses such as <code>hr-no-reply@</code> or <code>sales-no-reply@</code>. Modules without an identity use the workspace server above.
+                    Configure a separate sender only for licensed modules: {{ identity_module_labels|join:", " }}. Modules without a separate identity use the workspace sender above.
                     <a href="/settings/email-identities" class="btn btn-secondary btn-sm" style="width:100%; margin-top:10px;"><i class="fas fa-at"></i> Manage sender identities</a>
                 </div>
             </div>
+            {% endif %}
             <div class="card">
                 <div class="card-header"><span><i class="fas fa-circle-info"></i> Common providers</span></div>
                 <div style="padding:16px 18px; font-size:12px; color:#64748b; line-height:1.8;">

@@ -121,6 +121,13 @@ class Invoice(TenantScopedModel):
         indexes = [
             models.Index(fields=["status", "due_date"]),
         ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "quote_id"],
+                condition=~models.Q(quote_id__isnull=True),
+                name="uniq_invoice_quote_per_tenant",
+            ),
+        ]
 
     def __str__(self):
         return f"Invoice {self.pk}"
@@ -154,12 +161,21 @@ class Payment(TenantScopedModel):
     payment_date = models.DateField()
     payment_method = models.CharField(max_length=13, choices=[('cash', 'Cash'), ('bank_transfer', 'Bank Transfer'), ('credit_card', 'Credit Card'), ('check', 'Check'), ('m-pesa', 'M-Pesa')])
     reference_number = models.CharField(max_length=100, null=True, blank=True)
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
     notes = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         unique_together = (("tenant", "payment_number"),)
         db_table = "payments"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "idempotency_key"],
+                condition=~models.Q(idempotency_key__isnull=True)
+                & ~models.Q(idempotency_key=""),
+                name="uniq_payment_idempotency_per_tenant",
+            ),
+        ]
 
     def __str__(self):
         return f"Payment {self.pk}"

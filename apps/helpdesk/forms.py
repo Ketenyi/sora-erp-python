@@ -20,6 +20,8 @@ from apps.helpdesk.models import (
     SLA_DEFAULTS,
     HelpdeskRoutingRule,
     HelpdeskSetting,
+    HelpdeskTeam,
+    HelpdeskTeamMember,
 )
 
 POLICY_ORDER = ("critical", "high", "medium", "low")
@@ -57,7 +59,19 @@ class TicketForm(StyledFormMixin, forms.ModelForm):
         label="Project",
         empty_label="No linked project",
     )
+    team = forms.ModelChoiceField(
+        queryset=HelpdeskTeam.objects.filter(is_active=True).order_by("name"),
+        required=False,
+        label="Support team",
+        empty_label="No team queue",
+    )
     assigned_to = _employee_field()
+    priority_override = forms.ChoiceField(
+        choices=[("", "Calculate from impact and urgency")] + list(PRIORITY_CHOICES),
+        required=False,
+        label="Priority override",
+        help_text="Leave blank to calculate priority from impact and urgency.",
+    )
 
     class Meta:
         model = SlaTicket
@@ -71,7 +85,9 @@ class TicketForm(StyledFormMixin, forms.ModelForm):
             "requester_phone",
             "channel",
             "category",
-            "priority",
+            "impact",
+            "urgency",
+            "team",
             "assigned_to",
         ]
         widgets = {
@@ -87,10 +103,38 @@ class TicketForm(StyledFormMixin, forms.ModelForm):
     def clean_requester_email(self):
         return (self.cleaned_data.get("requester_email") or "").strip().lower()
 
+    def clean(self):
+        cleaned = super().clean()
+        team = cleaned.get("team")
+        assignee = cleaned.get("assigned_to")
+        if (
+            team
+            and assignee
+            and not HelpdeskTeamMember.objects.filter(
+                team=team,
+                employee_id=assignee.id,
+            ).exists()
+        ):
+            self.add_error("assigned_to", "Choose an agent who belongs to the selected team.")
+        return cleaned
+
 
 class TicketUpdateForm(StyledFormMixin, forms.Form):
     status = forms.ChoiceField(choices=SlaTicket._meta.get_field("status").choices)
-    priority = forms.ChoiceField(choices=SlaTicket._meta.get_field("priority").choices)
+    impact = forms.ChoiceField(choices=SlaTicket._meta.get_field("impact").choices)
+    urgency = forms.ChoiceField(choices=SlaTicket._meta.get_field("urgency").choices)
+    team = forms.ModelChoiceField(
+        queryset=HelpdeskTeam.objects.filter(is_active=True).order_by("name"),
+        required=False,
+        label="Support team",
+        empty_label="No team queue",
+    )
+    priority_override = forms.ChoiceField(
+        choices=[("", "Use calculated priority")] + list(PRIORITY_CHOICES),
+        required=False,
+        label="Priority override",
+        help_text="Leave blank to calculate priority from impact and urgency when triage changes.",
+    )
     assigned_to = _employee_field()
     note = forms.CharField(
         required=False,
@@ -102,6 +146,54 @@ class TicketUpdateForm(StyledFormMixin, forms.Form):
         initial=True,
         label="Email the requester about this update",
     )
+
+    def __init__(self, *args, current_team_id=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if current_team_id:
+            self.fields["team"].queryset = HelpdeskTeam.objects.filter(
+                id__in=list(
+                    HelpdeskTeam.objects.filter(is_active=True).values_list("id", flat=True)
+                )
+                + [current_team_id]
+            ).order_by("name")
+
+    def clean(self):
+        cleaned = super().clean()
+        team = cleaned.get("team")
+        assignee = cleaned.get("assigned_to")
+        if (
+            team
+            and assignee
+            and not HelpdeskTeamMember.objects.filter(
+                team=team,
+                employee_id=assignee.id,
+            ).exists()
+        ):
+            self.add_error("assigned_to", "Choose an agent who belongs to the selected team.")
+        return cleaned
+
+
+class HelpdeskTeamForm(StyledFormMixin, forms.ModelForm):
+    members = forms.ModelMultipleChoiceField(
+        queryset=Employee.objects.all().order_by("first_name", "last_name"),
+        required=False,
+        label="Team members",
+        widget=forms.SelectMultiple(attrs={"size": 8}),
+    )
+
+    class Meta:
+        model = HelpdeskTeam
+        fields = ["name", "description", "is_active", "members"]
+        widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance and self.instance.pk:
+            self.fields["members"].initial = Employee.objects.filter(
+                id__in=HelpdeskTeamMember.objects.filter(
+                    team=self.instance
+                ).values_list("employee_id", flat=True)
+            )
 
 
 class ReplyForm(StyledFormMixin, forms.Form):
@@ -329,6 +421,12 @@ class HelpdeskSurveyForm(StyledFormMixin, forms.ModelForm):
 
 class RoutingRuleForm(StyledFormMixin, forms.ModelForm):
     assignee = _employee_field("Assign to agent", required=False)
+    team = forms.ModelChoiceField(
+        queryset=HelpdeskTeam.objects.filter(is_active=True).order_by("name"),
+        required=False,
+        label="Support team",
+        empty_label="No team assignment",
+    )
     match_channel = forms.ChoiceField(
         choices=[("", "Any channel")] + list(SlaTicket._meta.get_field("channel").choices),
         required=False,
@@ -356,6 +454,7 @@ class RoutingRuleForm(StyledFormMixin, forms.ModelForm):
             "from_contains",
             "set_priority",
             "set_category",
+            "team",
             "round_robin",
             "notify_client",
             "stop_processing",
@@ -374,15 +473,34 @@ class RoutingRuleForm(StyledFormMixin, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["assignee"].empty_label = "No change"
+        if self.instance and self.instance.pk and self.instance.team_id:
+            active_ids = list(
+                HelpdeskTeam.objects.filter(is_active=True).values_list("id", flat=True)
+            )
+            self.fields["team"].queryset = HelpdeskTeam.objects.filter(
+                id__in=active_ids + [self.instance.team_id]
+            ).order_by("name")
+            self.fields["team"].initial = self.instance.team_id
         if self.instance and self.instance.pk and self.instance.assignee_id:
             self.fields["assignee"].initial = self.instance.assignee_id
 
     def clean(self):
         cleaned = super().clean()
-        if cleaned.get("assignee") and cleaned.get("round_robin"):
+        team = cleaned.get("team")
+        assignee = cleaned.get("assignee")
+        if assignee and cleaned.get("round_robin"):
             self.add_error(
                 "round_robin", "Choose a fixed assignee or round robin, not both."
             )
+        if (
+            team
+            and assignee
+            and not HelpdeskTeamMember.objects.filter(
+                team=team,
+                employee_id=assignee.id,
+            ).exists()
+        ):
+            self.add_error("assignee", "The selected agent must belong to the support team.")
         return cleaned
 
 

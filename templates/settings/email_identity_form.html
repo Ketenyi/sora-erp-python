@@ -49,14 +49,20 @@
             <div class="card">
                 <div class="card-header"><span><i class="fas fa-inbox"></i> Inbound mailbox</span><span class="badge badge-info">Optional</span></div>
                 <div style="padding:18px;">
-                    <p class="info" style="font-size:12px; color:#64748b; margin-bottom:14px;">Connect IMAP when this address receives mail, such as a helpdesk queue. Leave it blank for a send-only identity.</p>
+                    <p class="info" style="font-size:12px; color:#64748b; margin-bottom:14px;">Choose IMAP or POP3 when this address receives mail, such as a helpdesk queue. Leave it blank for a send-only identity.</p>
                     <div class="form-grid">
+                        <div class="form-group"><label>{{ form.inbound_protocol.label }}</label>{{ form.inbound_protocol }}{{ form.inbound_protocol.errors }}</div>
                         <div class="form-group"><label>{{ form.imap_host.label }}</label>{{ form.imap_host }}{{ form.imap_host.errors }}</div>
                         <div class="form-group"><label>{{ form.imap_port.label }}</label>{{ form.imap_port }}{{ form.imap_port.errors }}</div>
                         <div class="form-group"><label>{{ form.imap_username.label }}</label>{{ form.imap_username }}{{ form.imap_username.errors }}</div>
                         <div class="form-group"><label>{{ form.imap_password.label }}</label>{{ form.imap_password }}{{ form.imap_password.errors }}<small class="info">{{ form.imap_password.help_text }}</small></div>
                         <div class="form-group"><label>{{ form.imap_encryption.label }}</label>{{ form.imap_encryption }}{{ form.imap_encryption.errors }}</div>
                         <div class="form-group"><label>{{ form.imap_folder.label }}</label>{{ form.imap_folder }}{{ form.imap_folder.errors }}</div>
+                        <div class="form-group"><label>{{ form.pop3_host.label }}</label>{{ form.pop3_host }}{{ form.pop3_host.errors }}</div>
+                        <div class="form-group"><label>{{ form.pop3_port.label }}</label>{{ form.pop3_port }}{{ form.pop3_port.errors }}</div>
+                        <div class="form-group"><label>{{ form.pop3_username.label }}</label>{{ form.pop3_username }}{{ form.pop3_username.errors }}</div>
+                        <div class="form-group"><label>{{ form.pop3_password.label }}</label>{{ form.pop3_password }}{{ form.pop3_password.errors }}<small class="info">{{ form.pop3_password.help_text }}</small></div>
+                        <div class="form-group span-2"><label>{{ form.pop3_encryption.label }}</label>{{ form.pop3_encryption }}{{ form.pop3_encryption.errors }}</div>
                     </div>
                 </div>
             </div>
@@ -92,6 +98,8 @@
                     <div><strong>Gmail:</strong> smtp.gmail.com · 587 · TLS · imap.gmail.com · 993 · SSL</div>
                     <div><strong>Outlook:</strong> smtp.office365.com · 587 · TLS · outlook.office365.com · 993 · SSL</div>
                     <div><strong>Zoho:</strong> smtp.zoho.com · 465 · SSL · imap.zoho.com · 993 · SSL</div>
+                    <div><strong>Generic IMAP:</strong> imap.example.com · 993 · SSL/TLS</div>
+                    <div><strong>Generic POP3:</strong> pop.example.com · 995 · SSL/TLS</div>
                     <div style="margin-top:8px;">Use an app password when the provider requires one.</div>
                 </div>
             </div>
@@ -115,7 +123,7 @@
                     <button type="submit" class="btn btn-secondary"><i class="fas fa-vial"></i> Verify SMTP &amp; IMAP</button>
                 </div>
             </div>
-            <p class="info" style="font-size:12px; color:#64748b; margin-top:10px;">The check connects to SMTP and IMAP with the saved credentials and sends one test message. Save your changes first.</p>
+            <p class="info" style="font-size:12px; color:#64748b; margin-top:10px;">The check connects to SMTP and the selected IMAP or POP3 mailbox with the saved credentials and sends one test message. Save your changes first.</p>
         </form>
     </div>
 </div>

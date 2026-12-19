@@ -18,7 +18,9 @@
     <div class="page-actions">
         <a href="/pos/sessions" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> All Sessions</a>
         <a href="/pos/sales?session={{ session.id }}" class="btn btn-secondary"><i class="fas fa-receipt"></i> Filtered Sales</a>
-        {% if session.status == "open" %}<a href="/pos/" class="btn btn-primary"><i class="fas fa-cash-register"></i> Terminal</a>{% endif %}
+        <a href="/pos/sessions/{{ session.id }}/report" class="btn btn-primary"><i class="fas fa-file-invoice"></i> Shift Report</a>
+        {% if can_manage_operators %}<a href="/pos/operators" class="btn btn-secondary"><i class="fas fa-user-gear"></i> Cashier PINs</a>{% endif %}
+        {% if session.status == "open" %}<a href="/pos/" class="btn btn-secondary"><i class="fas fa-cash-register"></i> Terminal</a>{% endif %}
     </div>
 </div>
 
@@ -36,7 +38,7 @@
                         <tr>
                             <td class="mono"><a href="/pos/sales/{{ sale.id }}"><strong>{{ sale.sale_number }}</strong></a></td>
                             <td>{{ sale.created_at|date:"M d, H:i" }}</td>
-                            <td>{{ sale.cashier_name }}</td>
+                            <td>{{ sale.operator_name|default:sale.cashier_name }}</td>
                             <td class="text-right">{{ sale.item_count|floatformat:0 }}</td>
                             <td>{{ sale.payment_label }}</td>
                             <td class="text-right money">{{ currency_symbol }} {{ sale.total_amount|floatformat:2|intcomma }}</td>
@@ -45,6 +47,36 @@
                         </tr>
                         {% empty %}
                         <tr><td colspan="8"><div class="empty-state"><i class="fas fa-receipt"></i><p>No sales recorded in this session.</p></div></td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span><i class="fas fa-user-clock"></i> Cashier windows</span><span class="info">{{ operators|length }} cashier{{ operators|length|pluralize }}</span></div>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead><tr><th>Cashier</th><th class="text-right">Sales</th><th class="text-right">Takings</th><th class="text-right">Refunds</th><th class="text-right">Net</th><th>Sign-in windows</th></tr></thead>
+                    <tbody>
+                        {% for operator in operators %}
+                        <tr>
+                            <td><strong>{{ operator.name }}</strong>{% if operator.active %} <span class="badge badge-success">Active</span>{% endif %}</td>
+                            <td class="text-right">{{ operator.sales_count }}</td>
+                            <td class="text-right money">{{ currency_symbol }} {{ operator.sales_total|floatformat:2|intcomma }}</td>
+                            <td class="text-right">{{ operator.refunds_count }}{% if operator.refunds_total %} &middot; {{ currency_symbol }} {{ operator.refunds_total|floatformat:2|intcomma }}{% endif %}</td>
+                            <td class="text-right money">{{ currency_symbol }} {{ operator.net|floatformat:2|intcomma }}</td>
+                            <td>
+                                {% for window in operator.windows %}
+                                <div style="font-size:11px; color:#64748b; white-space:nowrap;">
+                                    {{ window.joined_at|date:"M d, H:i" }} &ndash; {% if window.left_at %}{{ window.left_at|date:"H:i" }}{% else %}now{% endif %}
+                                    {% if window.end_reason %}<span class="badge badge-secondary" style="font-size:9px;">{{ window.end_reason|humanize_label }}</span>{% endif %}
+                                </div>
+                                {% endfor %}
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="6"><div class="empty-state"><i class="fas fa-user-clock"></i><p>No cashier windows recorded. Sales from before operator tracking are still attributed to the session opener.</p></div></td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
@@ -140,6 +172,7 @@
             <div style="padding: 18px;">
                 <div class="detail-item"><div class="detail-label">Terminal</div><div class="detail-value">{{ session.terminal_name }}</div></div>
                 <div class="detail-item"><div class="detail-label">Opened by</div><div class="detail-value">{{ session.opener_name|default:"-" }}</div></div>
+                <div class="detail-item"><div class="detail-label">Active cashier</div><div class="detail-value">{% if active_operator %}{{ active_operator_name }}{% elif session.status == "open" %}<span class="badge badge-warning">Locked</span>{% else %}-{% endif %}</div></div>
                 <div class="detail-item"><div class="detail-label">Opened at</div><div class="detail-value">{{ session.opened_at|date:"M d, Y H:i" }}</div></div>
                 {% if session.closed_at %}
                 <div class="detail-item"><div class="detail-label">Closed by</div><div class="detail-value">{{ session.closer_name|default:"-" }}</div></div>

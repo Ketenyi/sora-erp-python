@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
+import secrets
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 
@@ -12,6 +17,7 @@ from django.db.models import Case, Count, Q, Sum, When
 from django.utils import timezone
 from django.utils.text import slugify
 
+from apps.core.crypto import decrypt_secret, encrypt_secret
 from apps.saas.models import (
     Announcement,
     AnnouncementDismissal,
@@ -23,9 +29,17 @@ from apps.saas.models import (
     TenantAuditLog,
     TenantMembership,
     TenantModule,
+    TenantLicense,
+    LicenseAuditLog,
     TenantPayment,
 )
 from apps.saas.catalog import MODULE_SEED, PLAN_SEED
+from apps.saas.pricing import (
+    active_workspace_users,
+    plan_charge,
+    plan_monthly_user_rate,
+    tenant_charge,
+)
 
 CORE_PATH_PREFIXES = (
     "/dashboard",
@@ -48,13 +62,23 @@ AUDIENCE_STATUS = {
 }
 
 
-def platform_settings() -> dict:
-    """Return every global setting with its typed value."""
+def platform_settings(*, reveal_secrets: bool = False) -> dict:
+    """Return typed global settings, keeping secrets encrypted by default.
+
+    Only runtime credential consumers should request ``reveal_secrets=True``;
+    the result must never be passed to a template or log.
+    """
     try:
         rows = list(PlatformSetting.objects.all())
     except Exception:
         return {}
-    return {row.key: row.typed_value for row in rows}
+    values = {}
+    for row in rows:
+        if reveal_secrets and row.value_type == "secret":
+            values[row.key] = decrypt_secret(row.value or "")
+        else:
+            values[row.key] = row.typed_value
+    return values
 
 
 def platform_setting(key: str, default=None):
@@ -67,7 +91,7 @@ def get_setting_row(key: str) -> PlatformSetting | None:
 
 
 def plan_queryset():
-    return SaasPlan.objects.filter(is_active=True).order_by("sort_order", "monthly_price")
+    return SaasPlan.objects.filter(is_active=True).order_by("sort_order", "name")
 
 
 def public_plans():
@@ -123,6 +147,274 @@ def tenant_has_code(tenant: Tenant | None, code: str) -> bool:
 
 def nav_module_codes(tenant: Tenant | None) -> set[str]:
     return enabled_module_codes(tenant)
+
+
+def tenant_license(tenant: Tenant | None) -> TenantLicense | None:
+    if tenant is None:
+        return None
+    return TenantLicense.objects.filter(tenant=tenant).order_by("-created_at").first()
+
+
+def tenant_license_active(tenant: Tenant | None) -> bool:
+    license_row = tenant_license(tenant)
+    return bool(
+        license_row
+        and license_row.status == "active"
+        and license_row.valid_from <= timezone.now()
+        and license_row.valid_until >= timezone.now()
+    )
+
+
+def issue_tenant_license(
+    tenant: Tenant,
+    *,
+    organization_email: str,
+    module_codes: list[str],
+    max_users: int = 10,
+    valid_until=None,
+    actor=None,
+) -> dict:
+    """Issue a database-backed signed entitlement for a tenant."""
+    if valid_until is None:
+        valid_until = timezone.now() + timedelta(days=365)
+    valid_from = timezone.now()
+    normalized_codes = sorted(
+        {
+            code.strip()
+            for code in module_codes
+            if code and code.strip()
+        }
+    )
+    unknown = sorted(set(normalized_codes) - set(module_map()))
+    if unknown:
+        raise ValueError("Unknown module code(s): " + ", ".join(unknown))
+
+    license_id = uuid.uuid4()
+    signing_secret = secrets.token_urlsafe(48)
+    payload = {
+        "license_id": str(license_id),
+        "organization_name": tenant.company_name,
+        "organization_email": organization_email.strip().lower(),
+        "tenant_slug": tenant.slug,
+        "module_codes": normalized_codes,
+        "max_users": max(1, int(max_users)),
+        "valid_from": valid_from.isoformat(),
+        "valid_until": valid_until.isoformat(),
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    signature = hmac.new(
+        signing_secret.encode("ascii"),
+        canonical,
+        hashlib.sha256,
+    ).hexdigest()
+
+    license_row = TenantLicense.objects.create(
+        license_id=license_id,
+        tenant=tenant,
+        organization_name=tenant.company_name,
+        organization_email=organization_email.strip().lower(),
+        module_codes=normalized_codes,
+        max_users=max(1, int(max_users)),
+        valid_from=valid_from,
+        valid_until=valid_until,
+        status="active",
+        payload=canonical.decode("utf-8"),
+        signature=signature,
+        signing_secret_encrypted=encrypt_secret(signing_secret),
+        activated_at=valid_from,
+        issued_by=actor,
+    )
+
+    apply_tenant_license(tenant, license_row)
+    LicenseAuditLog.objects.create(
+        license=license_row,
+        tenant=tenant,
+        actor=actor,
+        action="license.issued",
+        details=f"Issued {len(normalized_codes)} module entitlement(s).",
+    )
+    tenant.status = "active"
+    tenant.subscription_starts_at = valid_from
+    tenant.subscription_ends_at = valid_until
+    tenant.save(
+        update_fields=[
+            "status",
+            "subscription_starts_at",
+            "subscription_ends_at",
+            "updated_at",
+        ]
+    )
+
+    return {
+        "license": license_row,
+        "file": {
+            "format": "velldot-license",
+            "payload": payload,
+            "signature": signature,
+        },
+    }
+
+
+def apply_tenant_license(tenant: Tenant, license_row: TenantLicense) -> None:
+    """Replace the tenant module entitlement with the license manifest."""
+    for row in TenantModule.objects.filter(tenant=tenant):
+        row.is_enabled = False
+        row.disabled_at = timezone.now()
+        row.save(update_fields=["is_enabled", "disabled_at"])
+
+    catalogue = module_map()
+    for code in license_row.module_codes:
+        module = catalogue.get(code)
+        if module is None:
+            continue
+        TenantModule.objects.update_or_create(
+            tenant=tenant,
+            module=module,
+            defaults={
+                "is_enabled": True,
+                "source": "license",
+                "enabled_at": timezone.now(),
+                "disabled_at": None,
+                "valid_until": license_row.valid_until,
+                "note": f"License {license_row.license_id}",
+            },
+        )
+    tenant._enabled_modules = None
+
+
+def activate_tenant_license_file(
+    *,
+    document,
+    tenant: Tenant | None = None,
+    user=None,
+    request=None,
+) -> TenantLicense:
+    try:
+        parsed = json.loads(document.read().decode("utf-8"))
+    except Exception as exc:
+        raise ValueError("The license file is not valid JSON.") from exc
+    if parsed.get("format") != "velldot-license":
+        raise ValueError("This is not a Velldot license file.")
+
+    payload = parsed.get("payload")
+    signature = str(parsed.get("signature") or "")
+    if not isinstance(payload, dict):
+        raise ValueError("The license payload is missing.")
+
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    try:
+        license_id = uuid.UUID(str(payload.get("license_id")))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("The license identifier is invalid.") from exc
+    license_row = TenantLicense.objects.filter(license_id=license_id).first()
+    if license_row is None:
+        raise ValueError("This license is not issued for this installation.")
+
+    signing_secret = decrypt_secret(license_row.signing_secret_encrypted)
+    expected = hmac.new(
+        signing_secret.encode("ascii"),
+        canonical,
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(expected, signature):
+        raise ValueError("The license signature is invalid.")
+
+    organization_email = str(payload.get("organization_email") or "").strip().lower()
+    if organization_email != license_row.organization_email.lower():
+        raise ValueError("The license organization does not match.")
+
+    if tenant is None:
+        tenant = Tenant.objects.filter(
+            admin_email__iexact=organization_email
+        ).first()
+    if tenant is None:
+        raise ValueError("No workspace is registered for this licensed organization.")
+    if license_row.tenant_id not in (None, tenant.pk):
+        raise ValueError("This license is already bound to another workspace.")
+
+    if timezone.now() < license_row.valid_from:
+        raise ValueError("This license is not valid yet.")
+    if timezone.now() > license_row.valid_until:
+        license_row.status = "expired"
+        license_row.save(update_fields=["status", "updated_at"])
+        raise ValueError("This license has expired.")
+
+    license_row.tenant = tenant
+    license_row.status = "active"
+    license_row.activated_at = timezone.now()
+    license_row.save(
+        update_fields=[
+            "tenant",
+            "status",
+            "activated_at",
+            "updated_at",
+        ]
+    )
+    apply_tenant_license(tenant, license_row)
+    tenant.status = "active"
+    tenant.save(update_fields=["status", "updated_at"])
+    LicenseAuditLog.objects.create(
+        license=license_row,
+        tenant=tenant,
+        actor=user,
+        action="license.activated",
+        details="License file activated.",
+        ip_address=(
+            (request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip())
+            if request is not None
+            else ""
+        ),
+        user_agent=(request.META.get("HTTP_USER_AGENT", "")[:500]) if request else "",
+    )
+    return license_row
+
+
+def activate_tenant_license_for_login(
+    *,
+    tenant: Tenant | None,
+    user,
+) -> TenantLicense | None:
+    """Activate a database-issued license on the first login of its org email."""
+    if tenant is None:
+        return None
+    license_row = TenantLicense.objects.filter(
+        tenant=tenant,
+        organization_email__iexact=user.email,
+        status__in=["pending", "active"],
+    ).first()
+    if license_row is None:
+        license_row = TenantLicense.objects.filter(
+            tenant__isnull=True,
+            organization_email__iexact=user.email,
+            status__in=["pending", "active"],
+        ).first()
+    if license_row is None:
+        return None
+    now = timezone.now()
+    if now < license_row.valid_from or now > license_row.valid_until:
+        if now > license_row.valid_until:
+            license_row.status = "expired"
+            license_row.save(update_fields=["status", "updated_at"])
+        return None
+    if license_row.tenant_id in (None, tenant.pk):
+        license_row.tenant = tenant
+        license_row.status = "active"
+        if license_row.activated_at is None:
+            license_row.activated_at = now
+        license_row.save(
+            update_fields=["tenant", "status", "activated_at", "updated_at"]
+        )
+        apply_tenant_license(tenant, license_row)
+        tenant.status = "active"
+        tenant.save(update_fields=["status", "updated_at"])
+        LicenseAuditLog.objects.create(
+            license=license_row,
+            tenant=tenant,
+            actor=user,
+            action="license.first_login",
+            details="License activated by licensed organization login.",
+        )
+    return license_row
 
 
 def licence_manifest(tenant: Tenant | None) -> dict:
@@ -193,6 +485,21 @@ def tenant_can_access_path(tenant: Tenant | None, path: str) -> bool:
     module = route_module(path)
     if module is None:
         return True
+    if tenant.is_trial:
+        return tenant_has_code(tenant, module.code)
+    license_row = TenantLicense.objects.filter(
+        tenant=tenant,
+        status="active",
+    ).order_by("-created_at").first()
+    now = timezone.now()
+    if (
+        license_row is None
+        or now < license_row.valid_from
+        or now > license_row.valid_until
+    ):
+        return False
+    if module.code not in set(license_row.module_codes or []):
+        return False
     return tenant_has_code(tenant, module.code)
 
 
@@ -334,20 +641,26 @@ def provision_tenant(
 
     TenantMembership.objects.create(tenant=tenant, user=user, role="owner", status="active")
 
-    from apps.core.services import provision_company_settings
+    from apps.core.services import provision_company_settings, provision_tenant_rbac
 
     provision_company_settings(tenant)
+    provision_tenant_rbac(tenant)
 
     catalogue = {module.code: module for module in available_modules()}
-    if module_codes is None:
-        selected = list(catalogue.values())
+    if plan is not None:
+        requested_codes = list(plan.included_modules or [])
+    elif module_codes is None:
+        # Public trials intentionally start with the available catalogue. Callers
+        # provisioning a specific workspace pass an explicit list instead.
+        requested_codes = list(catalogue)
     else:
-        selected = [catalogue[code] for code in module_codes if code in catalogue]
-    if not selected:
-        selected = list(catalogue.values())
-    if plan and plan.included_modules:
-        selected_codes = set(plan.included_modules)
-        selected = [module for module in all_modules() if module.code in selected_codes]
+        requested_codes = list(dict.fromkeys(module_codes))
+    unknown_codes = sorted(set(requested_codes) - set(catalogue))
+    if unknown_codes:
+        raise ValueError(
+            "Unknown or unavailable module code(s): " + ", ".join(unknown_codes)
+        )
+    selected = [catalogue[code] for code in requested_codes]
 
     for module in selected:
         TenantModule.objects.create(
@@ -373,7 +686,7 @@ def send_platform_mail(subject: str, body: str, recipients: list[str], html: str
     recipients = [email for email in recipients if email]
     if not recipients:
         return False
-    data = platform_settings()
+    data = platform_settings(reveal_secrets=True)
     host = str(data.get("saas_smtp_host") or "").strip()
     if not host and settings.EMAIL_BACKEND.endswith("smtp.EmailBackend") and not settings.EMAIL_HOST_USER:
         # No mailbox is configured; let the caller surface a manual fallback instead of timing out.
@@ -408,7 +721,7 @@ def send_platform_mail(subject: str, body: str, recipients: list[str], html: str
 
 def send_welcome_email(tenant: Tenant, user, login_url: str, temp_password: str | None = None) -> bool:
     data = platform_settings()
-    platform = data.get("platform_name") or "SORA ERP"
+    platform = data.get("platform_name") or "Velldot ERP"
     modules = [row.module.brand_name or row.module.name for row in enabled_module_map(tenant).values()]
     trial_line = (
         f"Your trial ends on {timezone.localtime(tenant.trial_ends_at):%d %B %Y}."
@@ -433,7 +746,7 @@ def send_welcome_email(tenant: Tenant, user, login_url: str, temp_password: str 
             trial_line,
             f"Enabled modules: {', '.join(modules) if modules else 'All modules'}",
             "",
-            f"Need help? Contact {data.get('support_email') or 'support@soraerp.com'}.",
+            f"Need help? Contact {data.get('support_email') or 'support@overdott.com'}.",
             "",
             f"— The {platform} team",
         ]
@@ -444,7 +757,7 @@ def send_welcome_email(tenant: Tenant, user, login_url: str, temp_password: str 
         f"<p><a href=\"{login_url}\">Sign in to {platform}</a><br>Email: {user.email}<br>"
         f"{credential_line}</p>"
         f"<p>{trial_line}<br>Enabled modules: {', '.join(modules) if modules else 'All modules'}</p>"
-        f"<p>Need help? Contact {data.get('support_email') or 'support@soraerp.com'}.</p>"
+        f"<p>Need help? Contact {data.get('support_email') or 'support@overdott.com'}.</p>"
     )
     return send_platform_mail(subject, body, [user.email], html=html)
 
@@ -593,7 +906,7 @@ def set_tenant_status(tenant: Tenant, status: str, actor=None, reason: str = "")
             tenant.subscription_ends_at = now + timedelta(days=365)
     elif status == "suspended":
         tenant.suspended_at = now
-        tenant.suspended_reason = reason or "Suspended by SORA support."
+        tenant.suspended_reason = reason or "Suspended by Velldot support."
     elif status == "cancelled":
         tenant.cancelled_at = now
     elif status == "past_due":
@@ -682,10 +995,8 @@ def tenant_metrics() -> dict:
     mrr = Decimal("0.00")
     for tenant in active_paid:
         if tenant.plan:
-            price = tenant.plan.monthly_price
-            if tenant.billing_cycle == "yearly":
-                price = (tenant.plan.yearly_price or tenant.plan.monthly_price * 12) / Decimal("12")
-            mrr += price or Decimal("0.00")
+            price = tenant_charge(tenant, cycle=tenant.billing_cycle)
+            mrr += price / Decimal("12") if tenant.billing_cycle == "yearly" else price
     modules = (
         TenantModule.objects.filter(is_enabled=True, tenant__status__in=["active", "trial"])
         .values("module__code", "module__name", "module__brand_name")
@@ -716,12 +1027,14 @@ def tenant_metrics() -> dict:
     }
 
 
-def plan_monthly_value(plan: SaasPlan | None, cycle: str = "monthly") -> Decimal:
+def plan_monthly_value(
+    plan: SaasPlan | None, cycle: str = "monthly", user_count: int = 1
+) -> Decimal:
     if plan is None:
         return Decimal("0.00")
     if cycle == "yearly":
-        return (plan.yearly_price or plan.monthly_price * 12) / Decimal("12")
-    return plan.monthly_price or Decimal("0.00")
+        return plan_charge(plan, user_count=user_count, cycle=cycle) / Decimal("12")
+    return plan_monthly_user_rate(plan) * max(user_count, 0)
 
 
 def seed_reference_data() -> dict:
@@ -746,7 +1059,7 @@ def seed_reference_data() -> dict:
         created_modules += int(created)
     created_plans = 0
     for item in PLAN_SEED:
-        _, created = SaasPlan.objects.get_or_create(
+        plan, created = SaasPlan.objects.get_or_create(
             code=item["code"],
             defaults={
                 "name": item["name"],
@@ -761,6 +1074,14 @@ def seed_reference_data() -> dict:
             },
         )
         created_plans += int(created)
+        if not created:
+            # New modules must reach plans that already exist in deployed
+            # workspaces; keep any modules an operator added by hand.
+            current = list(plan.included_modules or [])
+            missing = [code for code in item.get("included_modules", []) if code not in current]
+            if missing:
+                plan.included_modules = current + missing
+                plan.save(update_fields=["included_modules"])
     return {"modules": created_modules, "plans": created_plans}
 
 
@@ -819,7 +1140,7 @@ def capture_sales_lead(
         for module in SaasModule.objects.filter(code__in=chosen)
     }
     module_names = ", ".join(labels.get(code, code) for code in chosen) or "Not specified"
-    platform_name = settings_data.get("platform_name") or "SORA ERP"
+    platform_name = settings_data.get("platform_name") or "Velldot ERP"
     sales_email = settings_data.get("sales_email") or ""
     context = {
         "name": lead.name,

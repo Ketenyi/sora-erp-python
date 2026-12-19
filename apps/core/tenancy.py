@@ -59,13 +59,6 @@ def all_tenants_context():
         reset_current_tenant(token)
 
 
-def default_tenant():
-    """Resolve the bootstrap workspace for management commands and seeders."""
-    from apps.saas.models import Tenant
-
-    return Tenant.objects.filter(slug="sora-demo").first() or Tenant.objects.order_by("id").first()
-
-
 def _active_tenant():
     tenant = current_tenant()
     if tenant is None or tenant is ALL_TENANTS:

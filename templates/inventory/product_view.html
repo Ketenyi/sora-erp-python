@@ -29,6 +29,7 @@
             <div style="padding: 22px;">
                 <div class="detail-grid">
                     <div class="detail-item"><div class="detail-label">Product code</div><div class="detail-value mono">{{ product.product_code }}</div></div>
+                    <div class="detail-item"><div class="detail-label">Barcode</div><div class="detail-value mono">{{ product.barcode|default:"-" }}</div></div>
                     <div class="detail-item"><div class="detail-label">Category</div><div class="detail-value">{{ category.category_name|default:"-" }}</div></div>
                     <div class="detail-item"><div class="detail-label">Unit</div><div class="detail-value">{{ product.unit|default:"-" }}</div></div>
                     <div class="detail-item"><div class="detail-label">Type</div><div class="detail-value">{{ product.get_type_display|default:"Product" }}</div></div>

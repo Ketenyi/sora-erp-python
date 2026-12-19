@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from django import forms
+from django.db import transaction
 from django.utils import timezone
 
 from apps.core.access_catalog import MODULE_CATALOG, submodule_choices
@@ -23,6 +24,7 @@ from apps.core.models import (
 from apps.core.services import save_company_settings
 from apps.core.tenancy import ALL_TENANTS, current_tenant
 from apps.pos.models import PosPaymentMethod
+from apps.saas.models import TenantMembership
 
 
 class SettingsFormMixin:
@@ -57,7 +59,7 @@ class CompanySettingsForm(SettingsFormMixin, forms.Form):
         max_length=20,
         required=False,
         label="Brand accent colour",
-        initial="#FFD700",
+        initial="#126EF5",
         widget=forms.TextInput(attrs={"type": "color"}),
     )
     currency_symbol = forms.CharField(max_length=10, initial="KSh", label="Currency symbol")
@@ -89,7 +91,7 @@ class CompanySettingsForm(SettingsFormMixin, forms.Form):
             "company_address": settings.get("company_address", ""),
             "company_pin": settings.get("company_pin", ""),
             "primary_color": (
-                getattr(current_tenant(), "primary_color", "") or "#FFD700"
+                getattr(current_tenant(), "primary_color", "") or "#126EF5"
             ),
             "currency_symbol": settings.get("currency_symbol", "KSh"),
             "vat_rate": settings.get("vat_rate") or settings.get("tax_rate") or "16",
@@ -105,8 +107,8 @@ class CompanySettingsForm(SettingsFormMixin, forms.Form):
     def clean_primary_color(self):
         value = (self.cleaned_data.get("primary_color") or "").strip()
         if value and not re.fullmatch(r"#[0-9A-Fa-f]{6}", value):
-            raise forms.ValidationError("Use a six-digit hex colour such as #FFD700.")
-        return value or "#FFD700"
+            raise forms.ValidationError("Use a six-digit hex colour such as #126EF5.")
+        return value or "#126EF5"
 
     def save(self):
         values = self.cleaned_data
@@ -179,7 +181,7 @@ class EmailSettingsForm(SettingsFormMixin, forms.Form):
             "mail_password": "",
             "mail_encryption": settings.get("mail_encryption", "tls"),
             "mail_from_address": settings.get("mail_from_address", ""),
-            "mail_from_name": settings.get("mail_from_name", "SORA ERP"),
+            "mail_from_name": settings.get("mail_from_name", "Velldot ERP"),
         }
         super().__init__(*args, initial=initial, **kwargs)
 
@@ -209,8 +211,8 @@ class EmailSettingsForm(SettingsFormMixin, forms.Form):
             "password": decrypt_secret(values.get("mail_password") or ""),
             "use_tls": values.get("mail_encryption") == "tls",
             "use_ssl": values.get("mail_encryption") == "ssl",
-            "from_address": values.get("mail_from_address") or "noreply@sora.com",
-            "from_name": values.get("mail_from_name") or "SORA ERP",
+            "from_address": values.get("mail_from_address") or "noreply@overdott.com",
+            "from_name": values.get("mail_from_name") or "Velldot ERP",
         }
 
 
@@ -226,7 +228,17 @@ class UserForm(SettingsFormMixin, forms.ModelForm):
         required=False,
         label="Roles",
         widget=forms.CheckboxSelectMultiple,
-        help_text="Roles drive module permissions. The primary role above is the legacy access level.",
+        help_text="Roles drive module permissions inside this workspace.",
+    )
+    membership_status = forms.ChoiceField(
+        choices=TenantMembership._meta.get_field("status").choices,
+        required=True,
+        label="Workspace access",
+    )
+    membership_role = forms.ChoiceField(
+        choices=TenantMembership._meta.get_field("role").choices,
+        required=True,
+        label="Workspace role",
     )
 
     class Meta:
@@ -234,11 +246,45 @@ class UserForm(SettingsFormMixin, forms.ModelForm):
         fields = ["username", "email", "first_name", "last_name", "role", "status"]
         widgets = {"role": forms.Select(), "status": forms.Select()}
 
-    def __init__(self, *args, **kwargs):
+    def __init__(
+        self,
+        *args,
+        role_choices=None,
+        role_ids=None,
+        tenant_scoped=False,
+        membership=None,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
+        self.tenant_scoped = tenant_scoped
+        if tenant_scoped:
+            self.fields.pop("status")
+            self.fields.pop("role")
+            self.fields["membership_status"].initial = (
+                membership.status if membership else "active"
+            )
+            self.fields["membership_role"].initial = (
+                membership.role if membership else "member"
+            )
+        else:
+            self.fields.pop("membership_status")
+            self.fields.pop("membership_role")
+        if role_choices is not None and "role" in self.fields:
+            choices = list(role_choices)
+            current_role = self.instance.role if self.instance and self.instance.pk else ""
+            if current_role and current_role not in {value for value, _label in choices}:
+                choices.append((current_role, "Existing role (review assignment)"))
+            self.fields["role"].choices = choices
+        if role_ids is not None:
+            self.fields["system_roles"].queryset = self.fields[
+                "system_roles"
+            ].queryset.filter(id__in=role_ids)
         if self.instance and self.instance.pk:
             self.fields["system_roles"].initial = list(
-                UserRole.objects.filter(user_id=self.instance.pk).values_list(
+                UserRole.objects.filter(
+                    user_id=self.instance.pk,
+                    **({"role_id__in": role_ids} if role_ids is not None else {}),
+                ).values_list(
                     "role_id", flat=True
                 )
             )
@@ -251,6 +297,7 @@ class UserForm(SettingsFormMixin, forms.ModelForm):
             raise forms.ValidationError("Use at least 6 characters.")
         return password
 
+    @transaction.atomic
     def save(self, commit=True):
         user = super().save(commit=False)
         password = self.cleaned_data.get("password")
@@ -259,8 +306,14 @@ class UserForm(SettingsFormMixin, forms.ModelForm):
         if commit:
             user.save()
         roles = self.cleaned_data.get("system_roles")
-        if roles is not None:
-            UserRole.objects.filter(user_id=user.id).delete()
+        if self.tenant_scoped and user.pk and roles is not None:
+            assigned_roles = UserRole.objects.filter(user_id=user.id)
+            if self.fields["system_roles"].queryset is not None:
+                allowed_role_ids = self.fields["system_roles"].queryset.values_list(
+                    "id", flat=True
+                )
+                assigned_roles = assigned_roles.filter(role_id__in=allowed_role_ids)
+            assigned_roles.delete()
             for role in roles:
                 UserRole.objects.get_or_create(user_id=user.id, role_id=role.id)
         return user
@@ -283,10 +336,25 @@ class RoleForm(SettingsFormMixin, forms.ModelForm):
         }
 
     def __init__(self, *args, **kwargs):
+        self.permission_modules = kwargs.pop("permission_modules", None)
         super().__init__(*args, **kwargs)
+        if self.permission_modules is not None:
+            permission_ids = Permission.objects.filter(
+                module__in=self.permission_modules
+            ).values_list("id", flat=True)
+            self.fields["permissions"].queryset = self.fields[
+                "permissions"
+            ].queryset.filter(id__in=permission_ids)
         if self.instance and self.instance.pk:
             self.fields["permissions"].initial = list(
-                RolePermission.objects.filter(role_id=self.instance.pk).values_list(
+                RolePermission.objects.filter(
+                    role_id=self.instance.pk,
+                    **(
+                        {"permission_id__in": permission_ids}
+                        if self.permission_modules is not None
+                        else {}
+                    ),
+                ).values_list(
                     "permission_id", flat=True
                 )
             )
@@ -296,8 +364,22 @@ class RoleForm(SettingsFormMixin, forms.ModelForm):
         name = (self.cleaned_data.get("name") or "").strip().lower()
         if not re.match(r"^[a-z][a-z0-9_]*$", name):
             raise forms.ValidationError("Use lowercase letters, digits and underscores, starting with a letter.")
+        duplicates = Role.objects.filter(name=name)
+        if self.instance.pk:
+            duplicates = duplicates.exclude(pk=self.instance.pk)
+        if duplicates.exists():
+            raise forms.ValidationError("This workspace already has a role with that name.")
         return name
 
+    def clean_permissions(self):
+        permissions = self.cleaned_data.get("permissions")
+        if self.permission_modules is not None and not permissions:
+            raise forms.ValidationError(
+                "Choose at least one permission from the workspace's licensed modules."
+            )
+        return permissions
+
+    @transaction.atomic
     def save(self, commit=True):
         role = super().save(commit=False)
         now = timezone.now()
@@ -307,7 +389,15 @@ class RoleForm(SettingsFormMixin, forms.ModelForm):
         if commit:
             role.save()
         if self.cleaned_data.get("permissions") is not None:
-            RolePermission.objects.filter(role_id=role.id).delete()
+            role_permissions = RolePermission.objects.filter(role_id=role.id)
+            if self.permission_modules is not None:
+                permission_ids = Permission.objects.filter(
+                    module__in=self.permission_modules
+                ).values_list("id", flat=True)
+                role_permissions = role_permissions.filter(
+                    permission_id__in=permission_ids
+                )
+            role_permissions.delete()
             for permission in self.cleaned_data["permissions"]:
                 RolePermission.objects.get_or_create(
                     role_id=role.id, permission_id=permission.id
@@ -438,6 +528,44 @@ class PosSettingsForm(SettingsFormMixin, forms.Form):
         label="Refund window (days)",
         help_text="0 allows refunds at any time after the sale.",
     )
+    pos_operator_idle_minutes = forms.IntegerField(
+        required=False,
+        min_value=0,
+        max_value=240,
+        initial=15,
+        label="Operator idle lock (minutes)",
+        help_text="Locks the terminal when no sale is made for this long. 0 disables the idle lock.",
+    )
+    pos_sales_account = forms.CharField(
+        required=False,
+        max_length=20,
+        label="Sales revenue account",
+        help_text="Default 4000. Used for POS sales and refunds.",
+    )
+    pos_vat_account = forms.CharField(
+        required=False,
+        max_length=20,
+        label="VAT account",
+        help_text="Default 2100. Output VAT on sales and VAT reversed on refunds.",
+    )
+    pos_receivable_account = forms.CharField(
+        required=False,
+        max_length=20,
+        label="Receivable account",
+        help_text="Default 1100. Used when a sale is put on account.",
+    )
+    pos_refund_account = forms.CharField(
+        required=False,
+        max_length=20,
+        label="Refund expense account",
+        help_text="Default 4000. Debit account for refunded sales.",
+    )
+    pos_cash_account = forms.CharField(
+        required=False,
+        max_length=20,
+        label="Default cash account",
+        help_text="Default 1000. Used when a cash tender has no specific account.",
+    )
 
     def __init__(self, *args, initial_settings=None, **kwargs):
         settings = initial_settings or {}
@@ -445,8 +573,50 @@ class PosSettingsForm(SettingsFormMixin, forms.Form):
             "pos_receipt_footer": settings.get("pos_receipt_footer", ""),
             "pos_max_discount_percent": settings.get("pos_max_discount_percent", "100"),
             "pos_refund_window_days": settings.get("pos_refund_window_days", "0"),
+            "pos_operator_idle_minutes": settings.get("pos_operator_idle_minutes", "15"),
+            "pos_sales_account": settings.get("pos_sales_account", "4000"),
+            "pos_vat_account": settings.get("pos_vat_account", "2100"),
+            "pos_receivable_account": settings.get("pos_receivable_account", "1100"),
+            "pos_refund_account": settings.get("pos_refund_account", "4000"),
+            "pos_cash_account": settings.get("pos_cash_account", "1000"),
         }
         super().__init__(*args, initial=initial, **kwargs)
+        for field in (
+            "pos_sales_account",
+            "pos_vat_account",
+            "pos_receivable_account",
+            "pos_refund_account",
+            "pos_cash_account",
+        ):
+            self.fields[field].widget.attrs["list"] = "posChartAccounts"
+
+    def _clean_account(self, field):
+        code = (self.cleaned_data.get(field) or "").strip()
+        if not code:
+            return ""
+        from apps.core.models import ChartOfAccount
+
+        account = ChartOfAccount.objects.filter(account_code=code).first()
+        if account is None:
+            raise forms.ValidationError(f"No chart account uses the code {code}.")
+        if account.status != "active":
+            raise forms.ValidationError(f"Chart account {code} is inactive.")
+        return code
+
+    def clean_pos_sales_account(self):
+        return self._clean_account("pos_sales_account")
+
+    def clean_pos_vat_account(self):
+        return self._clean_account("pos_vat_account")
+
+    def clean_pos_receivable_account(self):
+        return self._clean_account("pos_receivable_account")
+
+    def clean_pos_refund_account(self):
+        return self._clean_account("pos_refund_account")
+
+    def clean_pos_cash_account(self):
+        return self._clean_account("pos_cash_account")
 
     def save(self):
         values = self.cleaned_data
@@ -463,6 +633,16 @@ class PosSettingsForm(SettingsFormMixin, forms.Form):
                     if values.get("pos_refund_window_days") is not None
                     else 0
                 ),
+                "pos_operator_idle_minutes": str(
+                    values.get("pos_operator_idle_minutes")
+                    if values.get("pos_operator_idle_minutes") is not None
+                    else 15
+                ),
+                "pos_sales_account": values.get("pos_sales_account") or "",
+                "pos_vat_account": values.get("pos_vat_account") or "",
+                "pos_receivable_account": values.get("pos_receivable_account") or "",
+                "pos_refund_account": values.get("pos_refund_account") or "",
+                "pos_cash_account": values.get("pos_cash_account") or "",
             }
         )
 
@@ -540,11 +720,15 @@ class PosPaymentMethodForm(SettingsFormMixin, forms.ModelForm):
             "requires_reference",
             "enabled",
             "sort_order",
+            "account_code",
         ]
         widgets = {
             "code": forms.TextInput(attrs={"placeholder": "e.g. airtel-money"}),
             "label": forms.TextInput(attrs={"placeholder": "e.g. Airtel Money"}),
             "etims_code": forms.TextInput(attrs={"placeholder": "e.g. 06", "maxlength": "4"}),
+            "account_code": forms.TextInput(
+                attrs={"placeholder": "e.g. 1000", "maxlength": "20"}
+            ),
         }
 
     def __init__(self, *args, **kwargs):
@@ -564,10 +748,33 @@ class PosPaymentMethodForm(SettingsFormMixin, forms.ModelForm):
     def clean_etims_code(self):
         return (self.cleaned_data.get("etims_code") or "").strip()
 
+    def clean_account_code(self):
+        code = (self.cleaned_data.get("account_code") or "").strip()
+        if not code:
+            return ""
+        from apps.core.models import ChartOfAccount
+
+        account = ChartOfAccount.objects.filter(account_code=code).first()
+        if account is None:
+            raise forms.ValidationError(f"No chart account uses the code {code}.")
+        if account.status != "active":
+            raise forms.ValidationError(f"Chart account {code} is inactive.")
+        return code
+
     def clean(self):
         cleaned = super().clean()
         if cleaned.get("is_cash") and cleaned.get("is_credit"):
             self.add_error("is_credit", "A tender cannot be both cash and on-account.")
+        if (
+            cleaned.get("enabled")
+            and not cleaned.get("is_cash")
+            and not cleaned.get("is_credit")
+            and not (cleaned.get("account_code") or "").strip()
+        ):
+            self.add_error(
+                "account_code",
+                "An enabled non-cash tender requires a GL account code.",
+            )
         return cleaned
 
 
@@ -669,6 +876,12 @@ class EmailIdentityForm(SettingsFormMixin, forms.ModelForm):
             "imap_password",
             "imap_encryption",
             "imap_folder",
+            "inbound_protocol",
+            "pop3_host",
+            "pop3_port",
+            "pop3_username",
+            "pop3_password",
+            "pop3_encryption",
             "signature",
             "is_default",
             "is_active",
@@ -676,6 +889,7 @@ class EmailIdentityForm(SettingsFormMixin, forms.ModelForm):
         widgets = {
             "smtp_password": forms.PasswordInput(render_value=False),
             "imap_password": forms.PasswordInput(render_value=False),
+            "pop3_password": forms.PasswordInput(render_value=False),
             "signature": forms.Textarea(attrs={"rows": 4}),
         }
         labels = {
@@ -695,18 +909,37 @@ class EmailIdentityForm(SettingsFormMixin, forms.ModelForm):
             "imap_password": "IMAP password",
             "imap_encryption": "IMAP security",
             "imap_folder": "Mailbox folder",
+            "inbound_protocol": "Inbound protocol",
+            "pop3_host": "POP3 host",
+            "pop3_port": "POP3 port",
+            "pop3_username": "POP3 username",
+            "pop3_password": "POP3 password",
+            "pop3_encryption": "POP3 security",
             "signature": "Signature",
             "is_default": "Primary sender for this module",
             "is_active": "Active",
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, identity_modules=None, **kwargs):
         super().__init__(*args, **kwargs)
+        if identity_modules is not None:
+            self.fields["module"].choices = [
+                choice
+                for choice in self.fields["module"].choices
+                if choice[0] in identity_modules
+            ]
         self.fields["smtp_password"].help_text = "Leave blank to keep the stored password."
         self.fields["imap_password"].help_text = "Leave blank to keep the stored password."
+        self.fields["pop3_password"].help_text = "Leave blank to keep the stored password."
         self.fields["reply_to"].required = False
         self.fields["smtp_password"].required = False
         self.fields["imap_password"].required = False
+        self.fields["pop3_password"].required = False
+        self.fields["imap_port"].required = False
+        self.fields["imap_encryption"].required = False
+        self.fields["imap_folder"].required = False
+        self.fields["pop3_port"].required = False
+        self.fields["pop3_encryption"].required = False
         self.fields["signature"].required = False
 
     def clean_smtp_password(self):
@@ -721,6 +954,12 @@ class EmailIdentityForm(SettingsFormMixin, forms.ModelForm):
             return self.instance.imap_password
         return value
 
+    def clean_pop3_password(self):
+        value = self.cleaned_data.get("pop3_password") or ""
+        if not value and self.instance.pk:
+            return self.instance.pop3_password
+        return value
+
     def clean_from_email(self):
         return (self.cleaned_data.get("from_email") or "").strip().lower()
 
@@ -729,11 +968,18 @@ class EmailIdentityForm(SettingsFormMixin, forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
+        protocol = cleaned.get("inbound_protocol") or "imap"
+        inbound_configured = (
+            bool(cleaned.get("imap_host"))
+            if protocol == "imap"
+            else bool(cleaned.get("pop3_host"))
+        )
         if cleaned.get("is_active") and not (
-            cleaned.get("smtp_host") or cleaned.get("imap_host")
+            cleaned.get("smtp_host") or inbound_configured
         ):
             raise forms.ValidationError(
-                "Add an SMTP host to send mail, an IMAP host to receive mail, or both."
+                "Add an SMTP host to send mail and configure the selected "
+                "IMAP or POP3 host for inbound mail."
             )
         return cleaned
 
@@ -767,11 +1013,16 @@ class ModuleAccessGrantForm(SettingsFormMixin, forms.ModelForm):
             "is_active": "Active",
         }
 
-    def __init__(self, *args, granted_by=None, **kwargs):
+    def __init__(
+        self, *args, granted_by=None, module_keys=None, tenant=None, **kwargs
+    ):
         self.granted_by = granted_by
+        self.tenant = tenant
         super().__init__(*args, **kwargs)
         self.fields["module"].choices = [
-            (key, row["label"]) for key, row in MODULE_CATALOG.items()
+            (key, row["label"])
+            for key, row in MODULE_CATALOG.items()
+            if module_keys is None or key in module_keys
         ]
         module = (
             self.data.get("module")
@@ -781,7 +1032,15 @@ class ModuleAccessGrantForm(SettingsFormMixin, forms.ModelForm):
         self.fields["submodule"].choices = [("", "Entire module")] + submodule_choices(
             module
         )
-        self.fields["user"].queryset = User.objects.filter(status="active").order_by(
+        users = User.objects.filter(status="active")
+        if tenant is not None:
+            from apps.saas.models import TenantMembership
+
+            member_ids = TenantMembership.objects.filter(
+                tenant=tenant, status="active"
+            ).values_list("user_id", flat=True)
+            users = users.filter(id__in=member_ids)
+        self.fields["user"].queryset = users.order_by(
             "first_name", "last_name", "email"
         )
         self.fields["project"].queryset = Project.objects.order_by("project_name")

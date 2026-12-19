@@ -1,0 +1,117 @@
+{% extends "signatures/_base.html" %}
+{% load humanize %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-wallet"></i> Wallet card designs</h1>
+        <p>Apple and Google pass styling stored in the database: colours, organisation, labels and extra pass fields.</p>
+    </div>
+    <div class="page-actions">
+        {% if sig_edit.wallet %}<a href="{% url 'signatures_wallet_new' %}" class="btn btn-primary"><i class="fas fa-plus"></i> New design</a>{% endif %}
+        {% if can_configure %}<a href="{% url 'signatures_settings' %}" class="btn btn-secondary"><i class="fas fa-key"></i> Wallet credentials</a>{% endif %}
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+{% if not wallet.apple or not wallet.google %}
+<div class="alert alert-info">
+    <strong>Wallet credentials are not complete.</strong>
+    Designs are saved and ready, but a platform can only issue passes after its credentials are configured.
+    {% if can_configure %}<a href="{% url 'signatures_settings' %}" style="font-weight:600;">Open wallet settings</a>{% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-header">
+        <span><i class="fas fa-palette"></i> {{ designs|length }} design{{ designs|length|pluralize }}</span>
+        <span class="sig-muted">The default design per platform is used for new passes.</span>
+    </div>
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Design</th>
+                    <th>Platform</th>
+                    <th>Style</th>
+                    <th>Colours</th>
+                    <th class="text-right">Passes</th>
+                    <th>Default</th>
+                    <th>Status</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in designs %}
+                <tr>
+                    <td>
+                        <div class="sig-person">
+                            {% if row.logo %}
+                            <img class="sig-thumb" src="{% url 'signature_asset' token=row.logo.public_token %}" alt="" loading="lazy">
+                            {% else %}
+                            <span class="sig-avatar">{{ row.name|slice:":2"|upper }}</span>
+                            {% endif %}
+                            <div style="min-width:0;">
+                                <a href="{% if sig_edit.wallet %}{% url 'signatures_wallet_edit' pk=row.pk %}{% else %}{% url 'signatures_wallet_designs' %}{% endif %}" class="sig-person-name" style="max-width:100%;">{{ row.name }}</a>
+                                <div class="sig-person-meta">{{ row.organization_name|default:"No organisation" }}{% if row.logo_text %} &middot; {{ row.logo_text }}{% endif %}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        <span class="badge badge-{% if row.platform == 'apple' %}secondary{% else %}info{% endif %}">
+                            <i class="{% if row.platform == 'apple' %}fa-brands fa-apple{% else %}fa-brands fa-google{% endif %}"></i>
+                            {{ row.get_platform_display }}
+                        </span>
+                    </td>
+                    <td>{{ row.get_style_display }}</td>
+                    <td>
+                        <div class="sig-action-row">
+                            <span title="Background" style="display:inline-block; width:18px; height:18px; border-radius:5px; border:1px solid #cbd5e1; background:{{ row.background_color }};"></span>
+                            <span title="Text" style="display:inline-block; width:18px; height:18px; border-radius:5px; border:1px solid #cbd5e1; background:{{ row.foreground_color }};"></span>
+                            <span title="Label" style="display:inline-block; width:18px; height:18px; border-radius:5px; border:1px solid #cbd5e1; background:{{ row.label_color }};"></span>
+                        </div>
+                    </td>
+                    <td class="text-right mono">{{ row.pass_count|intcomma }}</td>
+                    <td>{% if row.is_default %}<span class="badge badge-success">Default</span>{% else %}<span class="sig-muted">—</span>{% endif %}</td>
+                    <td><span class="badge badge-{% if row.status == 'active' %}success{% else %}warning{% endif %}">{{ row.get_status_display }}</span></td>
+                    <td>
+                        <div class="table-actions">
+                            {% if sig_edit.wallet %}<a href="{% url 'signatures_wallet_edit' pk=row.pk %}" class="btn btn-sm btn-secondary" title="Edit design"><i class="fas fa-pen"></i></a>{% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="8">
+                        <div class="sig-empty-hero">
+                            <div class="sig-empty-icon"><i class="fas fa-wallet"></i></div>
+                            <h3>No wallet designs yet</h3>
+                            <p>Create a design for Apple, Google or both. Each pass snapshots the design when it is built.</p>
+                            {% if sig_edit.wallet %}<a href="{% url 'signatures_wallet_new' %}" class="btn btn-primary"><i class="fas fa-plus"></i> Create a design</a>{% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="sig-grid-2">
+    <div class="card">
+        <div class="card-header"><span><i class="fa-brands fa-apple"></i> Apple Wallet</span><span class="badge badge-{% if wallet.apple %}success{% else %}secondary{% endif %}">{% if wallet.apple %}Ready{% else %}Setup required{% endif %}</span></div>
+        <div style="padding: 16px 20px;" class="sig-muted">
+            A store card or generic pass with the workspace colour scheme, logo and back-of-pass fields. Passes are signed locally; updates can be pushed through the PassKit web service.
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-header"><span><i class="fa-brands fa-google"></i> Google Wallet</span><span class="badge badge-{% if wallet.google %}success{% else %}secondary{% endif %}">{% if wallet.google %}Ready{% else %}Setup required{% endif %}</span></div>
+        <div style="padding: 16px 20px;" class="sig-muted">
+            A generic pass with hero colours and text modules. The workspace issues signed save links; the user adds the pass to Google Wallet on their device.
+        </div>
+    </div>
+</div>
+{% endblock %}

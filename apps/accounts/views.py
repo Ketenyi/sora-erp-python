@@ -25,6 +25,7 @@ from apps.core.models import (
 from apps.core.permissions import get_access, module_access_required
 from apps.core.services import next_code, parse_date
 from apps.core.ui import csv_response, paginate
+from apps.accounts.services import AccountingError, post_existing_entry
 from apps.accounts.forms import (
     AccountForm,
     BankAccountForm,
@@ -253,7 +254,7 @@ def dashboard(request):
         request,
         "accounts/dashboard.html",
         {
-            "page_title": "Accounts Dashboard - SORA ERP",
+            "page_title": "Accounts Dashboard - Velldot ERP",
             "stats": {
                 "assets": type_totals["asset"],
                 "liabilities": type_totals["liability"],
@@ -303,7 +304,7 @@ def chart_of_accounts(request):
         request,
         "accounts/chart_of_accounts.html",
         {
-            "page_title": "Chart of Accounts - SORA ERP",
+            "page_title": "Chart of Accounts - Velldot ERP",
             "accounts": accounts,
             "search_query": query,
             "type_filter": account_type,
@@ -345,7 +346,7 @@ def account_create(request):
         request,
         "accounts/account_form.html",
         {
-            "page_title": "New Account - SORA ERP",
+            "page_title": "New Account - Velldot ERP",
             "form": form,
             "is_edit": False,
         },
@@ -380,7 +381,7 @@ def account_edit(request, pk):
         request,
         "accounts/account_form.html",
         {
-            "page_title": f"Edit {account.account_code} - SORA ERP",
+            "page_title": f"Edit {account.account_code} - Velldot ERP",
             "form": form,
             "account": account,
             "is_edit": True,
@@ -442,7 +443,7 @@ def journal_entries(request):
         request,
         "accounts/journal_entries.html",
         {
-            "page_title": "Journal Entries - SORA ERP",
+            "page_title": "Journal Entries - Velldot ERP",
             "page_obj": page_obj,
             "entries": page_obj.object_list,
             "search_query": query,
@@ -525,7 +526,7 @@ def journal_entry_create(request):
         request,
         "accounts/journal_entry_form.html",
         {
-            "page_title": "New Journal Entry - SORA ERP",
+            "page_title": "New Journal Entry - Velldot ERP",
             "form": form,
             "formset": formset,
         },
@@ -561,7 +562,7 @@ def journal_entry_view(request, pk):
         request,
         "accounts/journal_entry_view.html",
         {
-            "page_title": f"{entry.entry_number} - SORA ERP",
+            "page_title": f"{entry.entry_number} - Velldot ERP",
             "entry": entry,
             "lines": lines,
             "total_debit": debit,
@@ -585,26 +586,11 @@ def journal_entry_post(request, pk):
         messages.error(request, "You do not have permission to post journal entries.")
         return redirect(f"/accounts/journal-entries/view/{pk}")
     entry = get_object_or_404(JournalEntry, pk=pk)
-    if entry.status != "draft":
-        messages.error(request, "Only draft entries can be posted.")
+    try:
+        post_existing_entry(entry, user_id=request.user.id)
+    except AccountingError as error:
+        messages.error(request, str(error))
         return redirect(f"/accounts/journal-entries/view/{entry.id}")
-    lines = list(JournalEntryLine.objects.filter(journal_entry_id=entry.id))
-    debit, credit = _line_totals(
-        [{"entry_type": line.entry_type, "amount": line.amount} for line in lines]
-    )
-    if not lines or debit != credit:
-        messages.error(request, "The entry is not balanced and cannot be posted.")
-        return redirect(f"/accounts/journal-entries/view/{entry.id}")
-    with transaction.atomic():
-        entry.status = "posted"
-        entry.posted_at = timezone.now()
-        entry.posted_by = request.user.id
-        entry.save(update_fields=["status", "posted_at", "posted_by"])
-        for line in lines:
-            account = ChartOfAccount.objects.get(pk=line.account_id)
-            delta = line.amount if line.entry_type == "debit" else -line.amount
-            account.current_balance = (account.current_balance or ZERO) + delta
-            account.save(update_fields=["current_balance"])
     messages.success(request, f"Journal entry {entry.entry_number} posted.")
     return redirect(f"/accounts/journal-entries/view/{entry.id}")
 
@@ -634,7 +620,7 @@ def ledger(request):
         request,
         "accounts/ledger.html",
         {
-            "page_title": "General Ledger - SORA ERP",
+            "page_title": "General Ledger - Velldot ERP",
             "accounts": accounts,
             "date_from": start.isoformat(),
             "date_to": end.isoformat(),
@@ -706,7 +692,7 @@ def ledger_account(request, pk):
         request,
         "accounts/ledger_account.html",
         {
-            "page_title": f"Ledger - {account.account_name} - SORA ERP",
+            "page_title": f"Ledger - {account.account_name} - Velldot ERP",
             "account": account,
             "rows": rows,
             "opening_balance": opening,
@@ -758,7 +744,7 @@ def trial_balance(request):
         request,
         "accounts/trial_balance.html",
         {
-            "page_title": "Trial Balance - SORA ERP",
+            "page_title": "Trial Balance - Velldot ERP",
             "rows": rows,
             "total_debit": total_debit,
             "total_credit": total_credit,
@@ -777,7 +763,7 @@ def reports(request):
     return render(
         request,
         "accounts/reports.html",
-        {"page_title": "Financial Reports - SORA ERP"},
+        {"page_title": "Financial Reports - Velldot ERP"},
     )
 
 
@@ -828,7 +814,7 @@ def income_statement(request):
         request,
         "accounts/report_income_statement.html",
         {
-            "page_title": "Income Statement - SORA ERP",
+            "page_title": "Income Statement - Velldot ERP",
             "revenue": revenue,
             "expenses": expenses,
             "total_revenue": total_revenue,
@@ -870,7 +856,7 @@ def balance_sheet(request):
         request,
         "accounts/report_balance_sheet.html",
         {
-            "page_title": "Balance Sheet - SORA ERP",
+            "page_title": "Balance Sheet - Velldot ERP",
             "groups": groups,
             "sums": sums,
             "net_income": net_income,
@@ -925,7 +911,7 @@ def general_ledger_report(request):
         request,
         "accounts/report_general_ledger.html",
         {
-            "page_title": "General Ledger Report - SORA ERP",
+            "page_title": "General Ledger Report - Velldot ERP",
             "rows": rows,
             "date_from": start.isoformat(),
             "date_to": end.isoformat(),
@@ -1001,7 +987,7 @@ def bank_accounts(request):
         request,
         "accounts/bank_accounts.html",
         {
-            "page_title": "Bank Accounts - SORA ERP",
+            "page_title": "Bank Accounts - Velldot ERP",
             "accounts": accounts,
             "can_create": access.can("accounts", "create"),
             "can_edit": access.can("accounts", "edit"),
@@ -1034,7 +1020,7 @@ def bank_account_create(request):
     return render(
         request,
         "accounts/bank_account_form.html",
-        {"page_title": "New Bank Account - SORA ERP", "form": form, "is_edit": False},
+        {"page_title": "New Bank Account - Velldot ERP", "form": form, "is_edit": False},
     )
 
 
@@ -1063,7 +1049,7 @@ def bank_account_edit(request, pk):
         request,
         "accounts/bank_account_form.html",
         {
-            "page_title": "Edit Bank Account - SORA ERP",
+            "page_title": "Edit Bank Account - Velldot ERP",
             "form": form,
             "account": account,
             "is_edit": True,

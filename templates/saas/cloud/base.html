@@ -3,10 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}{{ page_title|default:"SORA Cloud Control" }} — SORA Cloud{% endblock %}</title>
+    <title>{% block title %}{{ page_title|default:"Velldot Cloud Control" }} — Velldot Cloud{% endblock %}</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{% static 'css/cloud.css' %}">
+    <link rel="icon" type="image/svg+xml" href="{% static 'brand/velldot-mark.svg' %}">
     <style>
         .cloud-flashes { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
         .cloud-flash {
@@ -22,11 +23,11 @@
             font-size: 11.5px; font-weight: 700; text-decoration: none; border: 1px solid #e2e8f0;
             background: #fff; color: #334155; cursor: pointer; font-family: inherit;
         }
-        .cloud-btn:hover { border-color: #facc15; background: #fffbeb; color: #92400e; }
+        .cloud-btn:hover { border-color: #8cbaff; background: #eef5ff; color: #0759D1; }
         .cloud-btn.primary { background: #0b1120; border-color: #0b1120; color: #fff; }
-        .cloud-btn.primary:hover { background: #1e293b; border-color: #1e293b; color: #FFD700; }
-        .cloud-btn.gold { background: #FFD700; border-color: #FFD700; color: #111827; }
-        .cloud-btn.gold:hover { background: #ffe23a; color: #111827; }
+        .cloud-btn.primary:hover { background: #1e293b; border-color: #1e293b; color: #126EF5; }
+        .cloud-btn.gold { background: #126EF5; border-color: #126EF5; color: #fff; }
+        .cloud-btn.gold:hover { background: #3087ff; color: #fff; }
         .cloud-btn.danger { border-color: #fecaca; color: #b91c1c; background: #fef2f2; }
         .cloud-btn.danger:hover { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
         .cloud-muted { color: #94a3b8; font-size: 10.5px; line-height: 1.6; }
@@ -38,9 +39,9 @@
 <div class="cloud-shell">
     <aside class="cloud-sidebar">
         <a href="/cloud/" class="cloud-brand" style="text-decoration:none;">
-            <span class="mark">S</span>
+            <img class="mark" src="{% static 'brand/velldot-mark.svg' %}" alt="" aria-hidden="true">
             <span>
-                <strong>SORA Cloud</strong>
+                <strong>Velldot Cloud</strong>
                 <small>Platform control</small>
             </span>
         </a>
@@ -90,7 +91,7 @@
 
     <main class="cloud-main">
         <div class="cloud-topbar">
-            <div class="crumb">SORA CLOUD / <strong>{% block crumb %}{{ page_title|default:"Overview" }}{% endblock %}</strong></div>
+            <div class="crumb">VELLDOT CLOUD / <strong>{% block crumb %}{{ page_title|default:"Overview" }}{% endblock %}</strong></div>
             <div class="cloud-topbar-actions">
                 <span class="cloud-live">All systems operational</span>
                 {% block topbar_actions %}{% endblock %}

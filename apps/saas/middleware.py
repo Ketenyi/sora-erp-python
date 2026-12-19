@@ -39,9 +39,15 @@ PUBLIC_PREFIXES = (
     "/password-reset",
     "/security/",
     "/contact",
+    "/documentation/",
     "/cloud/",
     "/onboard-device",
     "/api/assets/agent/",
+    "/p/",
+    "/s/b/",
+    "/signature-assets/",
+    "/wallet/",
+    "/license/",
 )
 
 LOCK_EXEMPT_PREFIXES = (
@@ -57,6 +63,7 @@ LOCK_EXEMPT_PREFIXES = (
     "/security/",
     "/password-reset",
     "/helpdesk/status/",
+    "/license/",
 )
 
 _expiry_checked_at = 0.0
@@ -153,6 +160,18 @@ class TenantMiddleware:
         custom = getattr(request, "custom_domain", None)
         if custom is not None and custom.status != "verified":
             return self._domain_unavailable(request, custom)
+        if custom is not None and (
+            not custom.tenant.has_active_paid_subscription
+        ):
+            return self._domain_unavailable(
+                request,
+                custom,
+                message=(
+                    "Custom domains require an active paid Velldot subscription. "
+                    "Use your Velldot workspace address to sign in or manage billing."
+                ),
+                error_code="custom_domain_requires_paid_subscription",
+            )
 
         user = getattr(request, "user", None)
         if user is None or not getattr(user, "is_authenticated", False):
@@ -187,7 +206,7 @@ class TenantMiddleware:
                     request.tenant = custom.tenant
                     with tenant_context(custom.tenant), _tenant_timezone(custom.tenant):
                         return self.get_response(request)
-                if path in public_paths:
+                if path in public_paths or _is_public(path):
                     return self.get_response(request)
                 return self._no_access(request, custom)
             request.session["sora_tenant_id"] = custom.tenant_id
@@ -216,6 +235,58 @@ class TenantMiddleware:
         tenant = request.tenant
         bypass_lock = bool(getattr(user, "is_platform_admin", False) or request.impersonating)
 
+        license_exempt = (
+            bypass_lock
+            or tenant.is_trial
+            or path.startswith("/license/")
+            or path.startswith("/billing")
+            or path.startswith("/cloud")
+            or path.startswith("/logout")
+            or path.startswith("/login")
+            or path.startswith("/static/")
+        )
+        if not license_exempt:
+            from apps.saas.models import TenantLicense
+
+            now = timezone.now()
+            active_license = (
+                TenantLicense.objects.filter(
+                    tenant=tenant,
+                    status="active",
+                    valid_from__lte=now,
+                    valid_until__gte=now,
+                )
+                .order_by("-created_at")
+                .first()
+            )
+            if active_license is None:
+                if _wants_json(request):
+                    return JsonResponse(
+                        {
+                            "error": "license_required",
+                            "message": "Upload or register a valid Velldot licence before using this workspace.",
+                            "license_url": "/license/activate",
+                        },
+                        status=402,
+                    )
+                return redirect("/license/activate")
+            active_seats = (
+                request.membership.__class__.objects.filter(
+                    tenant=tenant,
+                    status="active",
+                ).count()
+            )
+            if active_seats > active_license.max_users:
+                if _wants_json(request):
+                    return JsonResponse(
+                        {
+                            "error": "license_seat_limit",
+                            "message": "The workspace has exceeded its licensed seat limit.",
+                        },
+                        status=402,
+                    )
+                return redirect("/billing/?license_seats=1")
+
         with tenant_context(tenant), _tenant_timezone(tenant):
             if tenant.is_locked and not bypass_lock and not _is_lock_exempt(path):
                 if _wants_json(request):
@@ -236,14 +307,14 @@ class TenantMiddleware:
                     return JsonResponse(
                         {
                             "error": "module_not_licensed",
-                            "message": "This module is not included in your SORA subscription.",
+                            "message": "This module is not included in your Velldot subscription.",
                         },
                         status=403,
                     )
                 from django.core.exceptions import PermissionDenied
 
                 raise PermissionDenied(
-                    "This module is not included in your current SORA subscription. "
+                    "This module is not included in your current Velldot subscription. "
                     "Your administrator can add it from Billing & Plan."
                 )
 
@@ -254,19 +325,26 @@ class TenantMiddleware:
 
             return self.get_response(request)
 
-    def _domain_unavailable(self, request, domain):
+    def _domain_unavailable(
+        self, request, domain, *, message=None, error_code="domain_not_verified"
+    ):
+        message = message or "This custom domain is not ready for this workspace."
         if _wants_json(request):
             response = JsonResponse(
                 {
-                    "error": "domain_not_verified",
-                    "message": "This custom domain is not ready for this workspace.",
+                    "error": error_code,
+                    "message": message,
                 },
-                status=404,
+                status=403 if error_code != "domain_not_verified" else 404,
             )
             add_never_cache_headers(response)
             return response
         tenant = domain.tenant
-        status = 403 if domain.status == "disabled" else 404
+        status = (
+            403
+            if domain.status == "disabled" or error_code != "domain_not_verified"
+            else 404
+        )
         with tenant_context(tenant), _tenant_timezone(tenant):
             request.tenant = tenant
             return render(
@@ -276,6 +354,10 @@ class TenantMiddleware:
                     "domain": domain,
                     "tenant": tenant,
                     "platform_url": platform_origin(),
+                    "message": message,
+                    "subscription_required": (
+                        error_code == "custom_domain_requires_paid_subscription"
+                    ),
                     "page_title": "Domain not ready",
                 },
                 status=status,

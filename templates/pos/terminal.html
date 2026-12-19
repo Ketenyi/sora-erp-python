@@ -42,6 +42,34 @@
     .session-bar { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; justify-content: space-between; background: #0f172a; color: #e2e8f0; border-radius: 12px; padding: 12px 18px; margin-bottom: 16px; font-size: 12px; }
     .session-bar strong { color: #fff; }
     .session-bar .dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; display: inline-block; margin-right: 6px; }
+    .operator-strip { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; background: #eef2ff; border: 1px solid #c7d2fe; color: #3730a3; border-radius: 12px; padding: 10px 16px; margin-bottom: 12px; font-size: 12px; }
+    .operator-strip .who { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+    .operator-strip .who i { color: #4f46e5; }
+    .operator-strip .tag { background: #fff; border: 1px solid #c7d2fe; border-radius: 999px; padding: 2px 8px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #4338ca; }
+    .operator-strip .actions { display: flex; gap: 6px; align-items: center; }
+    .operator-strip .op-btn { border: 1px solid #c7d2fe; background: #fff; color: #4338ca; border-radius: 7px; padding: 5px 10px; font-size: 11px; font-weight: 700; cursor: pointer; text-decoration: none; }
+    .operator-strip .op-btn:hover { background: #e0e7ff; }
+    .operator-strip .op-btn.warn { border-color: #fecaca; color: #b91c1c; background: #fff5f5; }
+    .operator-strip .locked { color: #b45309; font-weight: 700; }
+    .scanner-panel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; padding: 9px 11px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 9px; }
+    .scanner-panel .scanner-status { flex: 1 1 220px; font-size: 11px; color: #64748b; display: flex; align-items: center; gap: 6px; }
+    .scanner-panel .scanner-status.ok { color: #047857; }
+    .scanner-panel .scanner-status.warn { color: #b45309; }
+    .scanner-panel .scanner-input { display: flex; gap: 6px; flex: 1 1 260px; }
+    .scanner-panel .scanner-input .form-control { padding: 7px 9px; font-size: 12px; }
+    .scanner-panel .scanner-actions { display: flex; gap: 5px; }
+    .operator-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, .62); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; z-index: 9000; padding: 20px; }
+    .operator-modal { width: 100%; max-width: 390px; background: #fff; border-radius: 16px; padding: 24px; box-shadow: 0 30px 80px rgba(15, 23, 42, .35); }
+    .operator-modal h2 { margin: 0 0 6px; font-size: 20px; color: #0f172a; }
+    .operator-modal p { margin: 0 0 16px; font-size: 12px; color: #64748b; line-height: 1.5; }
+    .operator-modal .form-group { margin-bottom: 12px; }
+    .operator-modal .form-group label { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #64748b; margin-bottom: 5px; }
+    .operator-modal .modal-error { display: none; background: #fee2e2; color: #991b1b; border-radius: 7px; padding: 7px 9px; font-size: 11px; margin-bottom: 10px; }
+    .operator-modal .modal-error.show { display: block; }
+    .operator-modal .modal-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 16px; }
+    .operator-modal .hint { font-size: 11px; color: #94a3b8; margin-top: 12px; }
+    .scan-flash { position: fixed; right: 22px; bottom: 22px; background: #0f172a; color: #fff; border-radius: 9px; padding: 10px 14px; font-size: 12px; box-shadow: 0 14px 40px rgba(15,23,42,.35); opacity: 0; transform: translateY(8px); transition: .18s ease; z-index: 9500; pointer-events: none; }
+    .scan-flash.show { opacity: 1; transform: translateY(0); }
 </style>
 {% endblock %}
 
@@ -120,6 +148,20 @@
     <a href="/pos/sessions/{{ open_session.id }}" class="btn btn-sm btn-secondary"><i class="fas fa-cash-register"></i> Close / Cash-up</a>
 </div>
 
+<div class="operator-strip" id="operatorStrip">
+    <div class="who">
+        <i class="fas fa-user-shield"></i>
+        <span id="operatorName">{% if active_operator %}{{ active_operator_name }}{% else %}Terminal locked{% endif %}</span>
+        {% if active_operator %}<span class="tag" id="operatorTag">Active cashier</span>{% else %}<span class="tag locked" id="operatorTag">Locked</span>{% endif %}
+        <span class="tag" id="operatorSince">{% if active_operator %}since {{ active_operator.joined_at|date:"H:i" }}{% endif %}</span>
+    </div>
+    <div class="actions">
+        <button type="button" class="op-btn" onclick="openSwitchModal()"><i class="fas fa-right-left"></i> Switch cashier</button>
+        <button type="button" class="op-btn warn" onclick="lockTerminal()"><i class="fas fa-lock"></i> Lock</button>
+        {% if can_manage_operators %}<a href="/pos/operators" class="op-btn"><i class="fas fa-user-gear"></i> Manage PINs</a>{% endif %}
+    </div>
+</div>
+
 <div class="pos-layout">
     <div>
         <div class="card">
@@ -128,6 +170,17 @@
                 <span class="info">{{ products|length }} active item{{ products|length|pluralize }}</span>
             </div>
             <div style="padding: 16px 18px 18px;">
+                <div class="scanner-panel">
+                    <div class="scanner-status" id="scannerStatus"><i class="fas fa-barcode"></i> Keyboard-wedge scanner ready — scan anywhere on this page.</div>
+                    <div class="scanner-input">
+                        <input type="text" id="scanInput" class="form-control" placeholder="Scan barcode / SKU, then Enter" autocomplete="off">
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="submitScanInput()"><i class="fas fa-plus"></i></button>
+                    </div>
+                    <div class="scanner-actions">
+                        <button type="button" class="btn btn-sm btn-secondary" id="hidBtn" onclick="connectHid()" title="Connect a WebHID barcode scanner"><i class="fas fa-plug"></i> HID</button>
+                        <button type="button" class="btn btn-sm btn-secondary" id="usbBtn" onclick="connectUsb()" title="Connect a WebUSB barcode scanner"><i class="fab fa-usb"></i> USB</button>
+                    </div>
+                </div>
                 <div class="pos-toolbar">
                     <input type="text" id="posSearch" class="form-control" placeholder="Search product name or code..." autocomplete="off">
                 </div>
@@ -143,6 +196,7 @@
                         data-id="{{ product.id }}"
                         data-name="{{ product.name }}"
                         data-code="{{ product.product_code }}"
+                        data-barcode="{{ product.barcode|default:'' }}"
                         data-price="{{ product.unit_price|floatformat:2 }}"
                         data-tax="{{ product.tax_rate|default:0|floatformat:2 }}"
                         data-stock="{{ product.current_stock|default:0|floatformat:2 }}"
@@ -238,13 +292,53 @@
     </div>
 </div>
 
+<div class="operator-overlay" id="operatorOverlay"{% if not terminal_locked %} style="display:none;"{% endif %}>
+    <div class="operator-modal" role="dialog" aria-modal="true" aria-labelledby="operatorModalTitle">
+        <h2 id="operatorModalTitle">Terminal locked</h2>
+        <p id="operatorModalHint">Enter your POS PIN to resume this till.</p>
+        <div class="modal-error" id="operatorError"></div>
+        {% if operator_users %}
+        <div class="form-group">
+            <label for="operatorUser">Cashier</label>
+            <select id="operatorUser" class="form-control">
+                {% for operator in operator_users %}
+                <option value="{{ operator.id }}">{{ operator.name }}{% if active_operator and operator.id == active_operator.user_id %} (current){% endif %}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="operatorPin">POS PIN</label>
+            <input type="password" id="operatorPin" class="form-control" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="4–8 digits">
+        </div>
+        <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" id="operatorCancel" onclick="closeOperatorModal()">Cancel</button>
+            <button type="button" class="btn btn-primary" id="operatorSubmit" onclick="submitOperatorModal()"><i class="fas fa-unlock"></i> Unlock</button>
+        </div>
+        <div class="hint">PINs are managed on the <a href="/pos/operators">POS cashiers</a> page. Five wrong attempts lock a PIN for five minutes.</div>
+        {% else %}
+        <div class="alert alert-error">No cashier has a POS PIN yet.{% if can_manage_operators %} <a href="/pos/operators">Set one now</a>.{% else %} Ask a supervisor to set one.{% endif %}</div>
+        <div class="modal-actions">
+            {% if can_manage_operators %}<a class="btn btn-primary" href="/pos/operators">Manage cashiers</a>{% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+<div class="scan-flash" id="scanFlash"></div>
+
+<script src="{% static 'js/pos-scanner.js' %}"></script>
 <script>
 (function () {
     var CURRENCY = "{{ currency_symbol|escapejs }}";
     var SESSION_ID = {{ open_session.id }};
     var CHECKOUT_URL = "/pos/checkout";
+    var OPERATOR_URL = "/pos/api/operator";
+    var LOOKUP_URL = "/pos/api/lookup";
     var CSRF = document.querySelector('meta[name="csrf-token"]').content;
     var METHODS = {{ payment_methods_json|safe }};
+    var OPERATOR_LIST = {{ operator_users_json|safe }};
+    var ACTIVE_OPERATOR = {% if active_operator %}{{ active_operator.user_id }}{% else %}null{% endif %};
+    var locked = {% if terminal_locked %}true{% else %}false{% endif %};
+    var operatorMode = "unlock";
     var MAX_DISCOUNT_PCT = parseFloat("{{ pos_policy.max_discount_percent }}") || 100;
     var cart = {};
     var payments = [{ method: defaultMethod(), amount: "", reference: "" }];
@@ -279,6 +373,268 @@
         return String(value == null ? "" : value).replace(/[&<>"']/g, function (character) {
             return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character];
         });
+    }
+
+    // ------------------------------------------------------------------
+    // Cashier windows
+    // ------------------------------------------------------------------
+    function postOperator(action, extra) {
+        var payload = { action: action, session_id: SESSION_ID };
+        if (extra) Object.keys(extra).forEach(function (key) { payload[key] = extra[key]; });
+        return fetch(OPERATOR_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+            body: JSON.stringify(payload)
+        }).then(function (response) {
+            return response.json().then(function (data) { return { ok: response.ok, data: data }; });
+        });
+    }
+
+    var flashTimer = null;
+    function flash(message) {
+        var box = document.getElementById("scanFlash");
+        if (!box) return;
+        box.textContent = message;
+        box.classList.add("show");
+        clearTimeout(flashTimer);
+        flashTimer = setTimeout(function () { box.classList.remove("show"); }, 2600);
+    }
+
+    function paintOperator(row) {
+        locked = !row;
+        var nameEl = document.getElementById("operatorName");
+        var tagEl = document.getElementById("operatorTag");
+        var sinceEl = document.getElementById("operatorSince");
+        var select = document.getElementById("operatorUser");
+        if (row) {
+            ACTIVE_OPERATOR = row.user_id;
+            nameEl.textContent = row.name;
+            tagEl.textContent = "Active cashier";
+            tagEl.classList.remove("locked");
+            if (sinceEl) {
+                var stamp = row.joined_at ? new Date(row.joined_at) : null;
+                sinceEl.textContent = stamp && !isNaN(stamp.getTime())
+                    ? "since " + stamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                    : "";
+            }
+            if (select) select.value = String(row.user_id);
+        } else {
+            ACTIVE_OPERATOR = null;
+            nameEl.textContent = "Terminal locked";
+            tagEl.textContent = "Locked";
+            tagEl.classList.add("locked");
+            if (sinceEl) sinceEl.textContent = "";
+        }
+    }
+
+    function showModalError(message) {
+        var box = document.getElementById("operatorError");
+        if (!box) return;
+        box.textContent = message;
+        box.classList.add("show");
+    }
+
+    function openOperatorModal(mode) {
+        var overlay = document.getElementById("operatorOverlay");
+        if (!overlay) return;
+        operatorMode = mode || (locked ? "unlock" : "switch");
+        overlay.style.display = "flex";
+        var errorBox = document.getElementById("operatorError");
+        errorBox.classList.remove("show");
+        errorBox.textContent = "";
+        var pin = document.getElementById("operatorPin");
+        if (pin) pin.value = "";
+        document.getElementById("operatorModalTitle").textContent =
+            operatorMode === "switch" ? "Switch cashier" : "Terminal locked";
+        document.getElementById("operatorModalHint").textContent =
+            operatorMode === "switch"
+                ? "The next sale will be recorded against the cashier who signs in. Their POS PIN is required."
+                : "This till is locked. Enter your POS PIN to resume taking sales.";
+        var cancel = document.getElementById("operatorCancel");
+        if (cancel) cancel.style.display = operatorMode === "switch" ? "" : "none";
+        var submit = document.getElementById("operatorSubmit");
+        if (submit) {
+            submit.disabled = false;
+            submit.innerHTML = operatorMode === "switch"
+                ? '<i class="fas fa-right-left"></i> Switch'
+                : '<i class="fas fa-unlock"></i> Unlock';
+        }
+        setTimeout(function () { if (pin) pin.focus(); }, 40);
+    }
+
+    window.openSwitchModal = function () {
+        openOperatorModal(locked ? "unlock" : "switch");
+    };
+
+    window.closeOperatorModal = function () {
+        if (locked) return;
+        document.getElementById("operatorOverlay").style.display = "none";
+    };
+
+    window.submitOperatorModal = function () {
+        var select = document.getElementById("operatorUser");
+        var pinInput = document.getElementById("operatorPin");
+        if (!select || !pinInput) return;
+        var userId = parseInt(select.value, 10);
+        var pin = pinInput.value.trim();
+        if (!userId) {
+            showModalError("Choose a cashier first.");
+            return;
+        }
+        if (!/^\d{4,8}$/.test(pin)) {
+            showModalError("Enter the 4–8 digit POS PIN.");
+            pinInput.focus();
+            return;
+        }
+        var button = document.getElementById("operatorSubmit");
+        button.disabled = true;
+        postOperator("switch", { user_id: userId, pin: pin }).then(function (result) {
+            button.disabled = false;
+            if (result.ok && result.data.ok) {
+                paintOperator(result.data.operator);
+                document.getElementById("operatorOverlay").style.display = "none";
+                pinInput.value = "";
+                flash("Cashier: " + result.data.operator.name);
+            } else {
+                showModalError((result.data && result.data.error) || "Could not switch cashier.");
+                pinInput.value = "";
+                pinInput.focus();
+            }
+        }).catch(function () {
+            button.disabled = false;
+            showModalError("Network error. Please try again.");
+        });
+    };
+
+    window.lockTerminal = function () {
+        if (locked) {
+            openOperatorModal("unlock");
+            return;
+        }
+        if (!window.confirm("Lock the terminal and sign out the current cashier?")) return;
+        postOperator("lock").then(function (result) {
+            if (result.ok && result.data.ok) {
+                paintOperator(null);
+                openOperatorModal("unlock");
+                flash("Terminal locked");
+            } else {
+                flash((result.data && result.data.error) || "Could not lock the terminal.");
+            }
+        }).catch(function () { flash("Network error. Please try again."); });
+    };
+
+    function heartbeat() {
+        if (document.hidden) return;
+        postOperator("status").then(function (result) {
+            if (!result.ok || !result.data || !result.data.ok) return;
+            if (result.data.locked) {
+                if (!locked) {
+                    paintOperator(null);
+                    openOperatorModal("unlock");
+                    flash("Terminal locked after inactivity.");
+                }
+                return;
+            }
+            var row = result.data.operator;
+            if (!row) return;
+            if (!locked && ACTIVE_OPERATOR === row.user_id) return;
+            var wasLocked = locked;
+            paintOperator(row);
+            flash(wasLocked ? "Welcome back, " + row.name : "Terminal now signed in as " + row.name);
+        }).catch(function () { /* keep scanning; checkout will surface auth errors */ });
+    }
+    window.setInterval(heartbeat, 60000);
+
+    // ------------------------------------------------------------------
+    // Barcode scanner
+    // ------------------------------------------------------------------
+    function updateScannerStatus(message, tone) {
+        var el = document.getElementById("scannerStatus");
+        if (!el) return;
+        el.className = "scanner-status" + (tone === "ok" ? " ok" : tone === "warn" ? " warn" : "");
+        el.innerHTML = '<i class="fas fa-barcode"></i> ' + escapeHtml(message);
+    }
+
+    function lookupAndAdd(code) {
+        var value = String(code || "").trim();
+        if (!value) return;
+        if (locked) {
+            openOperatorModal("unlock");
+            flash("Unlock the terminal before scanning.");
+            return;
+        }
+        fetch(LOOKUP_URL + "?code=" + encodeURIComponent(value), {
+            headers: { "Accept": "application/json" }
+        }).then(function (response) {
+            return response.json().then(function (data) { return { ok: response.ok, data: data }; });
+        }).then(function (result) {
+            if (result.ok && result.data.ok) {
+                var product = result.data.product;
+                addToCart(
+                    product.id,
+                    product.name,
+                    parseNumber(product.price),
+                    parseNumber(product.tax),
+                    parseNumber(product.stock),
+                    product.type,
+                    product.code
+                );
+                flash(product.name + " added");
+            } else {
+                flash((result.data && result.data.error) || "No product matches that code.");
+            }
+        }).catch(function () { flash("Lookup failed. Check the connection."); });
+    }
+
+    window.submitScanInput = function () {
+        var input = document.getElementById("scanInput");
+        if (!input) return;
+        var value = input.value;
+        input.value = "";
+        lookupAndAdd(value);
+    };
+
+    window.connectHid = function () {
+        if (!window.POSScanner) return;
+        window.POSScanner.connectHid().catch(function (error) {
+            flash(error.message || "Could not connect the HID scanner.");
+        });
+    };
+
+    window.connectUsb = function () {
+        if (!window.POSScanner) return;
+        window.POSScanner.connectUsb().catch(function (error) {
+            flash(error.message || "Could not connect the USB scanner.");
+        });
+    };
+
+    function startScanner() {
+        if (!window.POSScanner) return;
+        window.POSScanner.init({
+            maxGapMs: 30,
+            minLength: 3,
+            onScan: function (code) { lookupAndAdd(code); },
+            onStatus: updateScannerStatus
+        });
+        var hidButton = document.getElementById("hidBtn");
+        var usbButton = document.getElementById("usbBtn");
+        if (hidButton && !window.POSScanner.supportsHid) {
+            hidButton.disabled = true;
+            hidButton.title = "WebHID is not available in this browser.";
+        }
+        if (usbButton && !window.POSScanner.supportsUsb) {
+            usbButton.disabled = true;
+            usbButton.title = "WebUSB is not available in this browser.";
+        }
+        var scanInput = document.getElementById("scanInput");
+        if (scanInput) {
+            scanInput.addEventListener("keydown", function (event) {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    window.submitScanInput();
+                }
+            });
+        }
     }
 
     function computeTotals() {
@@ -482,7 +838,8 @@
         var shown = 0;
         document.querySelectorAll(".product-card").forEach(function (card) {
             var matchesText = card.getAttribute("data-name").toLowerCase().indexOf(query) !== -1 ||
-                card.getAttribute("data-code").toLowerCase().indexOf(query) !== -1;
+                card.getAttribute("data-code").toLowerCase().indexOf(query) !== -1 ||
+                (card.getAttribute("data-barcode") || "").toLowerCase().indexOf(query) !== -1;
             var matchesCat = category === "all" || card.getAttribute("data-category") === category;
             var visible = matchesText && matchesCat;
             card.style.display = visible ? "" : "none";
@@ -506,6 +863,11 @@
     });
 
     window.completeSale = function () {
+        if (locked) {
+            openOperatorModal("unlock");
+            showError("Unlock the terminal with a POS PIN before taking a sale.");
+            return;
+        }
         var ids = Object.keys(cart);
         if (!ids.length) {
             showError("Add at least one product to the cart.");
@@ -540,7 +902,8 @@
             client_id: clientId || null,
             customer_name: document.getElementById("posCustomerName").value || "",
             customer_phone: "",
-            client_reference: clientReference
+            client_reference: clientReference,
+            operator_user_id: ACTIVE_OPERATOR
         };
         fetch(CHECKOUT_URL, {
             method: "POST",
@@ -553,6 +916,10 @@
                 window.location.href = result.data.redirect;
             } else {
                 showError((result.data && result.data.error) || "The sale could not be completed.");
+                if (result.data && result.data.locked) {
+                    paintOperator(null);
+                    openOperatorModal("unlock");
+                }
                 button.disabled = false;
             }
         }).catch(function () {
@@ -562,6 +929,7 @@
     };
 
     renderCart();
+    startScanner();
 })();
 </script>
 {% endif %}

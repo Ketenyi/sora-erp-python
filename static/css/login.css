@@ -1,8 +1,8 @@
 :root {
     --auth-ink: #0b1220;
     --auth-ink-soft: #111c30;
-    --auth-gold: #f4c430;
-    --auth-gold-deep: #b8860b;
+    --auth-blue: #126EF5;
+    --auth-blue-deep: #0759D1;
     --auth-paper: #f6f7f9;
     --auth-card: #ffffff;
     --auth-line: #e3e7ee;
@@ -49,7 +49,7 @@ a {
     padding: 48px 52px 40px;
     color: #f8fafc;
     background:
-        radial-gradient(circle at 18% 12%, rgba(244, 196, 48, 0.18), transparent 42%),
+        radial-gradient(circle at 18% 12%, rgba(18, 110, 245, 0.18), transparent 42%),
         radial-gradient(circle at 88% 82%, rgba(56, 189, 248, 0.12), transparent 46%),
         linear-gradient(155deg, #0b1220 0%, #111c30 54%, #0a1120 100%);
     overflow: hidden;
@@ -75,8 +75,8 @@ a {
     right: -220px;
     bottom: -240px;
     border-radius: 50%;
-    border: 1px solid rgba(244, 196, 48, 0.22);
-    box-shadow: 0 0 0 60px rgba(244, 196, 48, 0.04), 0 0 0 120px rgba(244, 196, 48, 0.025);
+    border: 1px solid rgba(18, 110, 245, 0.22);
+    box-shadow: 0 0 0 60px rgba(18, 110, 245, 0.04), 0 0 0 120px rgba(18, 110, 245, 0.025);
     pointer-events: none;
 }
 
@@ -104,8 +104,8 @@ a {
     font-weight: 800;
     font-size: 20px;
     color: #0b1220;
-    background: linear-gradient(140deg, #ffe27a, var(--auth-gold));
-    box-shadow: 0 10px 30px -10px rgba(244, 196, 48, 0.7);
+    background: linear-gradient(140deg, #63A0FF, var(--auth-blue));
+    box-shadow: 0 10px 30px -10px rgba(18, 110, 245, 0.7);
 }
 
 .auth-logo-mark img {
@@ -143,9 +143,9 @@ a {
     gap: 8px;
     padding: 7px 13px;
     border-radius: 999px;
-    border: 1px solid rgba(244, 196, 48, 0.32);
-    background: rgba(244, 196, 48, 0.08);
-    color: #f6d877;
+    border: 1px solid rgba(18, 110, 245, 0.32);
+    background: rgba(18, 110, 245, 0.08);
+    color: #b9d5ff;
     font-size: 11.5px;
     font-weight: 600;
     letter-spacing: 0.08em;
@@ -163,7 +163,7 @@ a {
 
 .auth-brand h1 em {
     font-style: normal;
-    color: var(--auth-gold);
+    color: var(--auth-blue);
 }
 
 .auth-brand p.auth-brand-lead {
@@ -197,9 +197,9 @@ a {
     justify-content: center;
     border-radius: 50%;
     font-size: 10px;
-    color: var(--auth-gold);
-    background: rgba(244, 196, 48, 0.12);
-    border: 1px solid rgba(244, 196, 48, 0.24);
+    color: var(--auth-blue);
+    background: rgba(18, 110, 245, 0.12);
+    border: 1px solid rgba(18, 110, 245, 0.24);
 }
 
 .auth-brand-footer {
@@ -252,7 +252,7 @@ a {
     font-weight: 700;
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: var(--auth-gold-deep);
+    color: var(--auth-blue-deep);
 }
 
 .auth-card h2 {
@@ -336,7 +336,7 @@ a {
 .auth-input input:focus {
     border-color: #d4a90c;
     background: #ffffff;
-    box-shadow: 0 0 0 3px rgba(244, 196, 48, 0.18);
+    box-shadow: 0 0 0 3px rgba(18, 110, 245, 0.18);
 }
 
 .auth-reveal {
@@ -401,9 +401,9 @@ a {
 .auth-submit:disabled { opacity: 0.65; cursor: wait; }
 
 .auth-submit.gold {
-    background: linear-gradient(135deg, #f8d451 0%, #e7b416 100%);
-    color: #1b1605;
-    box-shadow: 0 12px 26px -14px rgba(184, 134, 11, 0.8);
+    background: linear-gradient(135deg, #3989ff 0%, #126ef5 100%);
+    color: #fff;
+    box-shadow: 0 12px 26px -14px rgba(18, 110, 245, 0.55);
 }
 
 .auth-divider {

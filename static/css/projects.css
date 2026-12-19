@@ -16,10 +16,10 @@
     width: 260px;
     height: 260px;
     border-radius: 50%;
-    background: radial-gradient(circle, rgba(255, 215, 0, .25), transparent 65%);
+    background: radial-gradient(circle, rgba(18, 110, 245, .25), transparent 65%);
 }
 .project-hero h1 { font-size: 24px; font-weight: 600; margin: 0; }
-.project-hero h1 i { color: var(--brand, #FFD700); margin-right: 10px; }
+.project-hero h1 i { color: var(--brand, #126EF5); margin-right: 10px; }
 .project-hero p { color: #cbd5e1; font-size: 13px; margin-top: 6px; }
 .project-hero .hero-meta { display: flex; gap: 24px; flex-wrap: wrap; margin-top: 18px; }
 .project-hero .hero-meta div { font-size: 12px; color: #94a3b8; }
@@ -41,7 +41,7 @@
 .health-pill.danger { background: #fee2e2; color: #991b1b; }
 
 .stat-box.alert-card { border-color: #fcd34d; background: #fffbeb; }
-body[data-theme="dark"] .stat-box.alert-card { background: #422006; border-color: #a16207; }
+body[data-theme="dark"] .stat-box.alert-card { background: #422006; border-color: #0759D1; }
 
 .activity-list { list-style: none; margin: 0; padding: 0; }
 .activity-list li {
@@ -61,7 +61,7 @@ body[data-theme="dark"] .activity-list li { border-color: #334155; }
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #b8860b;
+    color: #0759D1;
     flex-shrink: 0;
 }
 .activity-list small { color: #94a3b8; display: block; margin-top: 2px; }
@@ -74,7 +74,7 @@ body[data-theme="dark"] .activity-list li { border-color: #334155; }
 .chart-bars { display: grid; gap: 12px; }
 .chart-bar-row { display: grid; grid-template-columns: minmax(120px, 1fr) 3fr 70px; gap: 12px; align-items: center; font-size: 13px; }
 .chart-bar-row .bar { height: 10px; background: #e2e8f0; border-radius: 6px; overflow: hidden; }
-.chart-bar-row .bar > span { display: block; height: 100%; background: var(--brand, #FFD700); border-radius: 6px; }
+.chart-bar-row .bar > span { display: block; height: 100%; background: var(--brand, #126EF5); border-radius: 6px; }
 .chart-bar-row .value { text-align: right; font-weight: 600; color: #475569; }
 body[data-theme="dark"] .chart-bar-row .bar { background: #334155; }
 
@@ -82,7 +82,7 @@ body[data-theme="dark"] .chart-bar-row .bar { background: #334155; }
 .widget { background: white; border: 1px solid #eef2f6; border-radius: 16px; padding: 18px; }
 body[data-theme="dark"] .widget { background: #1e293b; border-color: #334155; }
 .widget h3 { font-size: 14px; margin: 0 0 14px; display: flex; align-items: center; gap: 8px; }
-.widget h3 i { color: #b8860b; }
+.widget h3 i { color: #0759D1; }
 .widget .big-number { font-size: 28px; font-weight: 700; }
 .widget .widget-label { color: #64748b; font-size: 12px; }
 
@@ -108,7 +108,7 @@ body[data-theme="dark"] .widget { background: #1e293b; border-color: #334155; }
     color: white;
     padding: 28px 30px;
 }
-.public-head .eyebrow { color: var(--brand, #FFD700); font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; font-weight: 700; }
+.public-head .eyebrow { color: var(--brand, #126EF5); font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; font-weight: 700; }
 .public-head h1 { font-size: 22px; margin: 8px 0 0; }
 .public-head p { color: #cbd5e1; font-size: 13px; margin-top: 6px; }
 .public-body { padding: 28px 30px; color: #334155; font-size: 14px; line-height: 1.7; }
@@ -162,7 +162,7 @@ body[data-theme="dark"] .gantt-row:hover { background: #0f172a; }
 .kanban-card .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .kanban-card .badge { font-size: 9px; }
 .kanban-card.dragging { opacity: .4; }
-.kanban-column.drag-over { outline: 2px dashed var(--brand, #FFD700); outline-offset: 2px; }
+.kanban-column.drag-over { outline: 2px dashed var(--brand, #126EF5); outline-offset: 2px; }
 
 .score-ring {
     width: 52px;
@@ -198,7 +198,7 @@ body[data-theme="dark"] .score-ring::after { background: #1e293b; }
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: var(--brand, #FFD700);
+    background: var(--brand, #126EF5);
     border: 2px solid white;
 }
 .timeline .time { color: #94a3b8; font-size: 11px; }

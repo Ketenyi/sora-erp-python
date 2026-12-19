@@ -22,7 +22,7 @@
     right: -50%;
     width: 200%;
     height: 200%;
-    background: radial-gradient(circle, rgba(255,215,0,0.1) 0%, transparent 70%);
+    background: radial-gradient(circle, rgba(18,110,245,0.1) 0%, transparent 70%);
     pointer-events: none;
 }
 
@@ -38,7 +38,7 @@
 }
 
 .welcome-section h1 span {
-    color: var(--brand, #FFD700);
+    color: var(--brand, #126EF5);
 }
 
 .welcome-section p {
@@ -80,7 +80,7 @@
     left: 0;
     width: 100%;
     height: 3px;
-    background: linear-gradient(90deg, var(--brand, #FFD700), #FFE55C);
+    background: linear-gradient(90deg, var(--brand, #126EF5), #63A0FF);
     transform: scaleX(0);
     transition: transform 0.3s ease;
 }
@@ -97,7 +97,7 @@
 .stat-icon {
     width: 3.5rem;
     height: 3.5rem;
-    background: rgba(255,215,0,0.1);
+    background: rgba(18,110,245,0.1);
     border-radius: 1rem;
     display: flex;
     align-items: center;
@@ -106,7 +106,7 @@
 
 .stat-icon i {
     font-size: 1.5rem;
-    color: var(--brand, #FFD700);
+    color: var(--brand, #126EF5);
 }
 
 .stat-content {
@@ -162,7 +162,7 @@
 .bank-card-header {
     background: #f8f9fa;
     padding: 1rem 1.25rem;
-    border-bottom: 2px solid var(--brand, #FFD700);
+    border-bottom: 2px solid var(--brand, #126EF5);
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -178,7 +178,7 @@
 }
 
 .bank-card-header h3 i {
-    color: var(--brand, #FFD700);
+    color: var(--brand, #126EF5);
 }
 
 .bank-card-body {
@@ -212,7 +212,7 @@
 }
 
 .btn-link {
-    color: var(--brand, #FFD700);
+    color: var(--brand, #126EF5);
     text-decoration: none;
     font-size: 0.75rem;
     font-weight: 500;
@@ -220,7 +220,7 @@
 }
 
 .btn-link:hover {
-    color: #e6c200;
+    color: #0759D1;
     text-decoration: underline;
 }
 
@@ -250,7 +250,7 @@
 }
 
 .activities-header h3 i {
-    color: var(--brand, #FFD700);
+    color: var(--brand, #126EF5);
 }
 
 .activities-list {
@@ -280,8 +280,8 @@
 }
 
 .activity-icon.quote {
-    background: rgba(255,215,0,0.1);
-    color: var(--brand, #FFD700);
+    background: rgba(18,110,245,0.1);
+    color: var(--brand, #126EF5);
 }
 
 .activity-icon.invoice {
@@ -310,7 +310,7 @@
 }
 
 .activity-title a:hover {
-    color: var(--brand, #FFD700);
+    color: var(--brand, #126EF5);
 }
 
 .activity-details {
@@ -327,7 +327,7 @@
 .activity-amount {
     font-weight: 600;
     font-size: 0.875rem;
-    color: var(--brand, #FFD700);
+    color: var(--brand, #126EF5);
 }
 
 .empty-activities {
@@ -345,8 +345,8 @@
 /* Role Badge */
 .role-badge {
     display: inline-block;
-    background: rgba(255,215,0,0.2);
-    color: var(--brand, #FFD700);
+    background: rgba(18,110,245,0.2);
+    color: var(--brand, #126EF5);
     padding: 0.25rem 0.75rem;
     border-radius: 2rem;
     font-size: 0.7rem;
@@ -390,7 +390,7 @@
 .card-header {
     background: #f8f9fa;
     padding: 1rem 1.25rem;
-    border-bottom: 2px solid var(--brand, #FFD700);
+    border-bottom: 2px solid var(--brand, #126EF5);
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -399,7 +399,7 @@
 }
 
 .card-header i {
-    color: var(--brand, #FFD700);
+    color: var(--brand, #126EF5);
 }
 
 .card-body .info {

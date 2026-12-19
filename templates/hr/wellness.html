@@ -11,7 +11,7 @@
     </div>
 </div>
 {% if not checked_in_today %}
-<div class="card" style="border-left:4px solid var(--brand, #FFD700);">
+<div class="card" style="border-left:4px solid var(--brand, #126EF5);">
     <div style="padding:16px 18px; display:flex; justify-content:space-between; align-items:center;">
         <div><strong>You have not checked in today.</strong><p class="info" style="margin:2px 0 0;">A quick check-in helps us understand how the team is doing.</p></div>
         <a href="/hr/wellness/checkin" class="btn btn-primary btn-sm">Check in now</a>
@@ -32,7 +32,7 @@
                 <div style="display:flex; align-items:flex-end; gap:6px; height:160px;">
                     {% for record in records %}
                     <div style="flex:1; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; height:100%;" title="{{ record.checkin_date|date:'M d' }}: mood {{ record.mood_score }}/10">
-                        <div style="width:100%; max-width:26px; height:{% widthratio record.mood_score max_mood 100 %}%; background:linear-gradient(180deg,var(--brand, #FFD700),#f59e0b); border-radius:4px 4px 0 0; min-height:4px;"></div>
+                        <div style="width:100%; max-width:26px; height:{% widthratio record.mood_score max_mood 100 %}%; background:linear-gradient(180deg,var(--brand, #126EF5),#f59e0b); border-radius:4px 4px 0 0; min-height:4px;"></div>
                         <span class="info" style="font-size:9px; margin-top:4px;">{{ record.checkin_date|date:"d" }}</span>
                     </div>
                     {% empty %}<div class="empty-state" style="width:100%;"><i class="fas fa-chart-simple"></i><p>No check-ins in the last 30 days.</p></div>{% endfor %}

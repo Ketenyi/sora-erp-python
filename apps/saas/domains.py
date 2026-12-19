@@ -1,6 +1,6 @@
 """Custom tenant domains: validation, DNS proof and host routing.
 
-Ownership is proven with a TXT record at ``_sora-verification.<hostname>``.
+Ownership is proven with a TXT record at ``_velldot-verification.<hostname>``.
 A hostname is globally unique and only a verified row routes to a workspace,
 so releasing a domain forces the next claimant to prove DNS control again.
 """
@@ -37,7 +37,8 @@ _RESERVED_TLDS = {
     "onion",
     "test",
 }
-_TXT_PREFIX = "sora-verify="
+_TXT_PREFIX = "velldot-verify="
+_LEGACY_TXT_PREFIX = "sora-verify="
 
 
 class DomainError(ValueError):
@@ -140,7 +141,7 @@ def _ensure_not_reserved(host: str) -> None:
     for reserved in _platform_reserved():
         if host == reserved or host.endswith(f".{reserved}"):
             raise DomainError(
-                "That address belongs to the SORA platform. Choose a domain you control."
+                "That address belongs to the Velldot platform. Choose a domain you control."
             )
 
 
@@ -345,21 +346,36 @@ def verify_domain(domain: TenantDomain, *, actor=None, ip_address: str = "", for
         raise DomainError(f"DNS was checked moments ago. Try again in {remaining} second(s).")
 
     matched = False
-    error = ""
-    try:
-        values = lookup_txt(domain.verification_record_name)
-        expected = domain.verification_record_value
-        matched = any(
-            hmac.compare_digest(value.strip(), expected) for value in values
+    values = []
+    lookup_error = None
+    record_names = (
+        domain.verification_record_name,
+        f"_sora-verification.{domain.hostname}",
+    )
+    expected_values = (
+        f"{_TXT_PREFIX}{domain.verification_token}",
+        f"{_LEGACY_TXT_PREFIX}{domain.verification_token}",
+    )
+    for record_name in record_names:
+        try:
+            values.extend(lookup_txt(record_name))
+        except DomainLookupError as exc:
+            lookup_error = exc
+    matched = any(
+        hmac.compare_digest(value.strip(), expected)
+        for value in values
+        for expected in expected_values
+    )
+    if not matched and not values:
+        error = (
+            str(lookup_error)
+            if lookup_error
+            else "No TXT record was found at the verification name yet."
         )
-        if not matched and not values:
-            error = "No TXT record was found at the verification name yet."
-        elif not matched:
-            error = "A TXT record exists but it does not contain this workspace's token."
-    except DomainLookupError as exc:
-        error = str(exc)
-    except Exception:
-        error = "The DNS lookup failed. Try again shortly."
+    elif not matched:
+        error = "A TXT record exists but it does not contain this workspace's token."
+    else:
+        error = ""
 
     was_verified = domain.is_verified
     domain.last_checked_at = now
@@ -463,7 +479,7 @@ def disable_domain(domain: TenantDomain, *, actor=None, reason: str = "", ip_add
     _audit(
         domain,
         "domain.revoked",
-        f"{host} disabled by SORA support. {reason}".strip(),
+        f"{host} disabled by Velldot support. {reason}".strip(),
         actor,
         ip_address,
     )

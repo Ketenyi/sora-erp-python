@@ -1,4 +1,4 @@
-"""Project management models: legacy core plus the SORA PM blueprint.
+"""Project management models: legacy core plus the Velldot PM blueprint.
 
 The original ``projects``, ``project_tasks``, ``project_expenses``,
 ``project_team`` and ``project_time_entries`` tables are reused and extended
@@ -521,6 +521,18 @@ class SlaTicket(TenantScopedModel):
         ],
         default="incident",
     )
+    impact = models.CharField(
+        max_length=8,
+        choices=[("low", "Low"), ("medium", "Medium"), ("high", "High")],
+        default="medium",
+        db_index=True,
+    )
+    urgency = models.CharField(
+        max_length=8,
+        choices=[("low", "Low"), ("medium", "Medium"), ("high", "High")],
+        default="medium",
+        db_index=True,
+    )
     priority = models.CharField(
         max_length=8,
         choices=[("low", "Low"), ("medium", "Medium"), ("high", "High"), ("critical", "Critical")],
@@ -539,6 +551,7 @@ class SlaTicket(TenantScopedModel):
         db_index=True,
     )
     assigned_to = models.IntegerField(null=True, db_index=True)
+    assigned_group_id = models.IntegerField(null=True, blank=True, db_index=True)
     response_due_at = models.DateTimeField(null=True)
     sla_due_at = models.DateTimeField(null=True)
     first_response_at = models.DateTimeField(null=True)

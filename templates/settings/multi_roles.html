@@ -14,7 +14,7 @@
     <div class="card" style="margin-bottom:0;">
         <div class="card-header">
             <span><i class="fas fa-user"></i> {{ row.user.get_full_name }}</span>
-            <span class="badge {% if row.user.status == 'active' %}badge-success{% else %}badge-danger{% endif %}">{{ row.user.get_status_display }}</span>
+            <span class="badge {% if row.membership.status == 'active' %}badge-success{% else %}badge-danger{% endif %}">{{ row.membership.get_status_display }}</span>
         </div>
         <form method="post" action="/settings/multi-roles/update" style="padding:16px 18px;">
             {% csrf_token %}
@@ -23,7 +23,7 @@
             <div class="form-group">
                 <label>Primary role</label>
                 <select name="primary_role" class="form-control">
-                    {% for value, label in primary_roles %}<option value="{{ value }}" {% if row.user.role == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                    {% for value, label in primary_roles %}<option value="{{ value }}" {% if row.membership.role == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
                 </select>
             </div>
             <div class="form-group">

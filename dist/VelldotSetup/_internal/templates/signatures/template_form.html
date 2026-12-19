@@ -1,0 +1,157 @@
+{% extends "signatures/_base.html" %}
+{% load sora_tags %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-file-code"></i> {% if created %}New signature template{% else %}Edit {{ template.name }}{% endif %}</h1>
+        <p>{% if created %}Design a reusable signature. The first save creates revision 1.{% else %}Revision {{ template.version }} &middot; last saved {{ template.updated_at|date:"M d, Y H:i" }}. Saving creates revision {{ template.version|add:1 }}.{% endif %}</p>
+    </div>
+    <div class="page-actions">
+        <a href="{% url 'signatures_templates' %}" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Templates</a>
+        {% if not created %}<a href="{% url 'signatures_employees' %}?template={{ template.pk }}" class="btn btn-secondary"><i class="fas fa-users"></i> Signatures using this template</a>{% endif %}
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+<form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+    <div class="alert alert-error"><strong>Please fix the following:</strong> {{ form.non_field_errors }}</div>
+    {% endif %}
+
+    <div class="detail-layout">
+        <div>
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-circle-info"></i> Identity &amp; publishing</span></div>
+                <div style="padding: 20px;">
+                    <div class="form-grid">
+                        {% include "signatures/_field.html" with field=form.name %}
+                        {% include "signatures/_field.html" with field=form.layout %}
+                        <div class="span-2">{% include "signatures/_field.html" with field=form.description %}</div>
+                        {% include "signatures/_field.html" with field=form.status %}
+                        {% include "signatures/_field.html" with field=form.default_banner %}
+                    </div>
+                    <div class="form-grid">
+                        {% include "signatures/_check.html" with field=form.is_default %}
+                    </div>
+                    <div class="form-group">
+                        <label for="{{ form.logo_upload.id_for_label }}">Logo image</label>
+                        <div class="sig-action-row">
+                            {% if template.logo %}
+                            <img class="sig-thumb" src="{% url 'signature_asset' token=template.logo.public_token %}" alt="Current logo">
+                            {% else %}
+                            <span class="sig-thumb-empty"><i class="fas fa-image"></i></span>
+                            {% endif %}
+                            {{ form.logo_upload }}
+                        </div>
+                        {% if template.logo %}<span class="info">Current: {{ template.logo.original_name|default:"uploaded logo" }}. Choose a file to replace it; leave blank to keep it.</span>{% endif %}
+                        {% if form.logo_upload.errors %}{{ form.logo_upload.errors }}{% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-palette"></i> Colour &amp; typography</span></div>
+                <div style="padding: 20px;">
+                    <div class="sig-color-grid">
+                        {% include "signatures/_field.html" with field=form.accent_color %}
+                        {% include "signatures/_field.html" with field=form.ink_color %}
+                        {% include "signatures/_field.html" with field=form.background_color %}
+                    </div>
+                    {% include "signatures/_field.html" with field=form.font_family %}
+                    <div class="sig-dark-note" style="margin-top: 6px;">
+                        These values are exposed to the layout as <code>&#123;&#123; accent_color &#125;&#125;</code>, <code>&#123;&#123; ink_color &#125;&#125;</code>, <code>&#123;&#123; background_color &#125;&#125;</code> and <code>&#123;&#123; font_family &#125;&#125;</code>.
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-code"></i> Layout source</span></div>
+                <div style="padding: 20px;">
+                    {% include "signatures/_field.html" with field=form.html_template %}
+                    {% include "signatures/_field.html" with field=form.text_template %}
+                    <div class="alert alert-info" style="margin-top:10px;">
+                        Scripts, frames, event handlers and remote stylesheets are stripped automatically. Images should use the supplied asset URLs.
+                    </div>
+                </div>
+            </div>
+
+            <div class="page-actions" style="margin-top: 6px;">
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> {% if created %}Create template{% else %}Save new revision{% endif %}</button>
+                <a href="{% url 'signatures_templates' %}" class="btn btn-secondary">Cancel</a>
+            </div>
+        </div>
+
+        <div>
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-eye"></i> Preview</span>{% if not created %}<span class="badge badge-info">Revision {{ template.version }}</span>{% endif %}</div>
+                {% if created %}
+                <div class="sig-empty-hero" style="padding: 30px 20px;">
+                    <div class="sig-empty-icon"><i class="fas fa-wand-magic-sparkles"></i></div>
+                    <h3>Save to see a preview</h3>
+                    <p>The editor renders your layout with a sample employee once the template has been created.</p>
+                </div>
+                {% elif preview_error %}
+                <div style="padding: 18px;">
+                    <div class="alert alert-error"><strong>Preview failed.</strong> {{ preview_error }}</div>
+                </div>
+                {% else %}
+                <div class="sig-preview-canvas">{{ preview_html|safe }}</div>
+                <div class="sig-preview-meta"><span>Sample: Amina Otieno</span><span>Rendered from the last saved revision</span></div>
+                {% endif %}
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-tags"></i> Placeholders</span></div>
+                <div style="padding: 16px 20px;">
+                    <p class="sig-muted" style="line-height:1.6;">Use these names inside double braces. Conditions like <code>&#123;% if phone %&#125;</code> are supported.</p>
+                    <div class="sig-placeholder-list">
+                        <code>&#123;&#123; full_name &#125;&#125;</code>
+                        <code>&#123;&#123; first_name &#125;&#125;</code>
+                        <code>&#123;&#123; last_name &#125;&#125;</code>
+                        <code>&#123;&#123; job_title &#125;&#125;</code>
+                        <code>&#123;&#123; department &#125;&#125;</code>
+                        <code>&#123;&#123; email &#125;&#125;</code>
+                        <code>&#123;&#123; phone &#125;&#125;</code>
+                        <code>&#123;&#123; website &#125;&#125;</code>
+                        <code>&#123;&#123; calendar_url &#125;&#125;</code>
+                        <code>&#123;&#123; pronouns &#125;&#125;</code>
+                        <code>&#123;&#123; tagline &#125;&#125;</code>
+                        <code>&#123;&#123; company_name &#125;&#125;</code>
+                        <code>&#123;&#123; company_address &#125;&#125;</code>
+                        <code>&#123;&#123; company_phone &#125;&#125;</code>
+                        <code>&#123;&#123; company_email &#125;&#125;</code>
+                        <code>&#123;&#123; company_website &#125;&#125;</code>
+                        <code>&#123;&#123; company_pin &#125;&#125;</code>
+                        <code>&#123;&#123; logo_url &#125;&#125;</code>
+                        <code>&#123;&#123; avatar_url &#125;&#125;</code>
+                        <code>&#123;&#123; public_card_url &#125;&#125;</code>
+                        <code>&#123;&#123; disclaimer &#125;&#125;</code>
+                        <code>&#123;&#123; banner_html &#125;&#125;</code>
+                        <code>&#123;&#123; accent_color &#125;&#125;</code>
+                        <code>&#123;&#123; ink_color &#125;&#125;</code>
+                        <code>&#123;&#123; background_color &#125;&#125;</code>
+                        <code>&#123;&#123; font_family &#125;&#125;</code>
+                        <code>&#123;&#123; year &#125;&#125;</code>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="fas fa-shield-halved"></i> Delivery impact</span></div>
+                <div style="padding: 16px 20px;">
+                    <div class="sig-details">
+                        <div class="sig-detail-row"><span>Assigned signatures</span><strong>{{ template.assignments.count|default:0 }}</strong></div>
+                        <div class="sig-detail-row"><span>On save</span><strong>Queued for update</strong></div>
+                        <div class="sig-detail-row"><span>Automatic</span><strong>Per connected mailbox</strong></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+{% endblock %}

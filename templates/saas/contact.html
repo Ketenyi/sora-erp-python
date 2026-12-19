@@ -1,6 +1,6 @@
 {% extends "saas/public_base.html" %}
 
-{% block title %}{{ platform.lead_form_title|default:"Talk to sales" }} — {{ platform.platform_name|default:"SORA ERP" }}{% endblock %}
+{% block title %}{{ platform.lead_form_title|default:"Talk to sales" }} — {{ platform.platform_name|default:"Velldot ERP" }}{% endblock %}
 
 {% block content %}
 <section class="pub-signup">
@@ -18,11 +18,11 @@
                     {% endfor %}
                 </ul>
                 <div class="pub-trust" style="color:#64748b;margin-top:26px;">
-                    {% if platform.sales_email %}<span><i class="fas fa-envelope" style="color:#a16207;"></i> {{ platform.sales_email }}</span>{% endif %}
-                    {% if platform.support_email %}<span><i class="fas fa-headset" style="color:#a16207;"></i> {{ platform.support_email }}</span>{% endif %}
+                    {% if platform.sales_email %}<span><i class="fas fa-envelope" style="color:#0759D1;"></i> {{ platform.sales_email }}</span>{% endif %}
+                    {% if platform.support_email %}<span><i class="fas fa-headset" style="color:#0759D1;"></i> {{ platform.support_email }}</span>{% endif %}
                 </div>
                 <p style="margin-top:22px;font-size:12px;color:#64748b;">
-                    {{ copy.contact_already }} <a href="/signup" style="color:#a16207;font-weight:700;">{{ copy.contact_trial_link }}</a>
+                    {{ copy.contact_already }} <a href="/signup" style="color:#0759D1;font-weight:700;">{{ copy.contact_trial_link }}</a>
                 </p>
             </div>
 
@@ -99,7 +99,7 @@
                 {% endif %}
 
                 <p style="text-align:center;font-size:11.5px;color:#94a3b8;margin-top:16px;">
-                    {{ copy.contact_prefer_email }} <a href="mailto:{{ platform.sales_email|default:'sales@soraerp.com' }}" style="color:#a16207;font-weight:700;">{{ platform.sales_email|default:"sales@soraerp.com" }}</a>
+                    {{ copy.contact_prefer_email }} <a href="mailto:{{ platform.sales_email|default:'sales@overdott.com' }}" style="color:#0759D1;font-weight:700;">{{ platform.sales_email|default:"sales@overdott.com" }}</a>
                 </p>
             </div>
         </div>

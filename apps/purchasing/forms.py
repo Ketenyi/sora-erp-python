@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from django import forms
 from django.forms import formset_factory
@@ -45,6 +46,20 @@ def _product_field(label="Product"):
         label=label,
         empty_label="Select product",
     )
+
+
+class IdempotencyKeyFormMixin:
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # A plain mixin is not a declarative form base, so add the field after
+        # Django has collected fields for both Form and ModelForm subclasses.
+        self.fields["idempotency_key"] = forms.CharField(
+            max_length=64,
+            required=True,
+            widget=forms.HiddenInput,
+        )
+        if not self.is_bound:
+            self.fields["idempotency_key"].initial = uuid4().hex
 
 
 class PurchaseOrderForm(StyledFormMixin, forms.ModelForm):
@@ -220,7 +235,7 @@ class SupplierBillItemForm(StyledFormMixin, forms.Form):
         return cleaned
 
 
-class GoodsReceiptForm(StyledFormMixin, forms.Form):
+class GoodsReceiptForm(IdempotencyKeyFormMixin, StyledFormMixin, forms.Form):
     receipt_date = forms.DateField(
         initial=date.today, widget=forms.DateInput(attrs={"type": "date"})
     )
@@ -231,7 +246,7 @@ class GoodsReceiptForm(StyledFormMixin, forms.Form):
     )
 
 
-class SupplierPaymentForm(StyledFormMixin, forms.ModelForm):
+class SupplierPaymentForm(IdempotencyKeyFormMixin, StyledFormMixin, forms.ModelForm):
     vendor = _vendor_field()
     supplier_bill = forms.ModelChoiceField(
         queryset=SupplierBill.objects.filter(

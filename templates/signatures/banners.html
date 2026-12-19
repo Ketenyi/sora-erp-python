@@ -1,0 +1,107 @@
+{% extends "signatures/_base.html" %}
+{% load humanize sora_tags %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block signature_content %}
+<div class="page-head">
+    <div>
+        <h1><i class="fas fa-bullhorn"></i> Campaign banners</h1>
+        <p>Time-boxed artwork shown under signatures. Multiple live campaigns rotate by weight and are counted per click.</p>
+    </div>
+    <div class="page-actions">
+        {% if sig_edit.banners %}<a href="{% url 'signatures_banner_new' %}" class="btn btn-primary"><i class="fas fa-plus"></i> New campaign</a>{% endif %}
+        <a href="{% url 'signatures_templates' %}" class="btn btn-secondary"><i class="fas fa-layer-group"></i> Templates</a>
+    </div>
+</div>
+
+{% include "signatures/_nav.html" %}
+
+<div class="card">
+    <div class="card-header">
+        <span><i class="fas fa-images"></i> {{ banners|length }} campaign{{ banners|length|pluralize }}</span>
+        <span class="sig-muted">Live means active with the current date inside its window.</span>
+    </div>
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Campaign</th>
+                    <th>Destination</th>
+                    <th>Live window</th>
+                    <th class="text-right">Weight</th>
+                    <th class="text-right">Impressions</th>
+                    <th class="text-right">Clicks</th>
+                    <th>In use</th>
+                    <th>Status</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in banners %}
+                <tr>
+                    <td>
+                        <div class="sig-person">
+                            {% if row.image %}
+                            <img class="sig-thumb" src="{% url 'signature_asset' token=row.image.public_token %}" alt="{{ row.alt_text|default:row.name }}" loading="lazy">
+                            {% else %}
+                            <span class="sig-thumb-empty"><i class="fas fa-image"></i></span>
+                            {% endif %}
+                            <div style="min-width:0;">
+                                <a href="{% if sig_edit.banners %}{% url 'signatures_banner_edit' pk=row.pk %}{% else %}{% url 'signatures_banners' %}{% endif %}" class="sig-person-name" style="max-width:100%;">{{ row.name }}</a>
+                                <div class="sig-person-meta">{{ row.campaign|default:"No campaign label" }}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        {% if row.link_url %}<a href="{{ row.link_url }}" target="_blank" rel="noopener noreferrer" class="sig-muted" style="word-break:break-all;">{{ row.link_url|truncatechars:42 }}</a>{% else %}<span class="sig-muted">No link</span>{% endif %}
+                    </td>
+                    <td class="sig-muted">
+                        {% if row.starts_at or row.ends_at %}
+                        {{ row.starts_at|date:"M d, Y"|default:"Any time" }} &rarr; {{ row.ends_at|date:"M d, Y"|default:"No end" }}
+                        {% else %}
+                        Always on
+                        {% endif %}
+                    </td>
+                    <td class="text-right mono">{{ row.weight }}</td>
+                    <td class="text-right mono">{{ row.impression_count|intcomma }}</td>
+                    <td class="text-right mono">{{ row.click_count|intcomma }}</td>
+                    <td>{{ row.usage }} signature{{ row.usage|pluralize }}</td>
+                    <td>
+                        <span class="badge badge-{% if row.is_live %}success{% elif row.status == 'paused' %}warning{% else %}secondary{% endif %}">{% if row.is_live %}Live{% else %}{{ row.get_status_display }}{% endif %}</span>
+                    </td>
+                    <td>
+                        <div class="table-actions">
+                            {% if sig_edit.banners %}
+                            <a href="{% url 'signatures_banner_edit' pk=row.pk %}" class="btn btn-sm btn-secondary" title="Edit campaign"><i class="fas fa-pen"></i></a>
+                            <form method="post" action="{% url 'signatures_banner_status' pk=row.pk %}">
+                                {% csrf_token %}
+                                {% if row.status == "active" %}
+                                <button class="btn btn-sm btn-secondary" title="Pause campaign"><i class="fas fa-pause"></i></button>
+                                {% else %}
+                                <button class="btn btn-sm btn-secondary" title="Activate campaign"><i class="fas fa-play"></i></button>
+                                {% endif %}
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="9"><div class="empty-state"><i class="fas fa-bullhorn"></i><p>No campaign banners yet. Add one to promote an event or announcement inside every signature.</p>{% if sig_edit.banners %}<a href="{% url 'signatures_banner_new' %}">Create a campaign</a>{% endif %}</div></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><span><i class="fas fa-rotate"></i> Rotation rules</span></div>
+    <div style="padding: 18px 20px;">
+        <div class="sig-grid-3">
+            <div class="sig-readiness-row"><i class="fas fa-arrow-up-wide-short ready"></i><span><strong>Weight picks the winner.</strong> When several campaigns are live, each signature receives a stable daily pick weighted by the campaign weight.</span></div>
+            <div class="sig-readiness-row"><i class="fas fa-clock ready"></i><span><strong>Windows are enforced.</strong> A campaign outside its start and end dates is skipped even while the status is active.</span></div>
+            <div class="sig-readiness-row"><i class="fas fa-link ready"></i><span><strong>Clicks are signed.</strong> Campaign links carry a signed token, so click counts cannot be inflated by editing a URL.</span></div>
+        </div>
+    </div>
+</div>
+{% endblock %}

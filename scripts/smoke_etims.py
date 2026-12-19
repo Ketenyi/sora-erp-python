@@ -8,8 +8,11 @@ from unittest.mock import patch
 
 import django
 
+from scripts.smoke_guard import require_smoke_context
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 django.setup()
+tenant, email, password = require_smoke_context()
 
 from django.db import transaction
 from django.test import Client as TestClient
@@ -33,7 +36,7 @@ from apps.core.etims import (
     test_connection,
 )
 from apps.core.models import CompanySetting, EtimsSubmission, Product
-from apps.core.tenancy import default_tenant, tenant_context
+from apps.core.tenancy import tenant_context
 from apps.pos.models import PosSale, PosSession, PosRefund
 
 ZERO = Decimal("0.00")
@@ -52,8 +55,7 @@ class Rollback(Exception):
 
 
 client = TestClient(headers={"host": "localhost"})
-assert client.login(email="admin@sora.com", password="admin123")
-tenant = default_tenant()
+assert client.login(email=email, password=password)
 failures = []
 
 

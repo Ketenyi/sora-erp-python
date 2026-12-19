@@ -6,9 +6,15 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
 import django  # noqa: E402
 
+from scripts.smoke_guard import require_smoke_context, secondary_credential  # noqa: E402
+
 django.setup()
+tenant, email, password = require_smoke_context()
+sales_email, sales_password = secondary_credential("sales")
+manager_email, manager_password = secondary_credential("manager")
 
 from decimal import Decimal  # noqa: E402
+from uuid import uuid4  # noqa: E402
 
 from django.conf import settings  # noqa: E402
 from django.db import transaction  # noqa: E402
@@ -30,9 +36,9 @@ from apps.core.models import (  # noqa: E402
     SupplierPayment,
     Vendor,
 )
-from apps.core.tenancy import default_tenant, set_current_tenant  # noqa: E402
+from apps.core.tenancy import set_current_tenant  # noqa: E402
 
-set_current_tenant(default_tenant())
+set_current_tenant(tenant)
 
 setup_test_environment()
 settings.ALLOWED_HOSTS = list(settings.ALLOWED_HOSTS) + ["testserver"]
@@ -58,7 +64,7 @@ def get(path, expected=200):
 
 with transaction.atomic():
     client = Client()
-    check("login", client.login(email="admin@sora.com", password="admin123"))
+    check("login", client.login(email=email, password=password))
 
     vendor = Vendor.objects.filter(status="active").order_by("id").first()
     if vendor is None:
@@ -143,6 +149,7 @@ with transaction.atomic():
         "/purchasing/goods-receipts/store",
         {
             "purchase_order_id": str(po.id),
+            "idempotency_key": uuid4().hex,
             "receipt_date": timezone.localdate().isoformat(),
             "invoice_number": "INV-SMOKE-1",
             "delivery_note": "DN-SMOKE-1",
@@ -172,6 +179,7 @@ with transaction.atomic():
         "/purchasing/goods-receipts/store",
         {
             "purchase_order_id": str(po.id),
+            "idempotency_key": uuid4().hex,
             "receipt_date": timezone.localdate().isoformat(),
             "po_item_id": [str(po_item.id)],
             "quantity_received": ["8"],
@@ -188,6 +196,7 @@ with transaction.atomic():
         "/purchasing/goods-receipts/store",
         {
             "purchase_order_id": str(po.id),
+            "idempotency_key": uuid4().hex,
             "receipt_date": timezone.localdate().isoformat(),
             "invoice_number": "INV-SMOKE-2",
             "delivery_note": "",
@@ -253,6 +262,7 @@ with transaction.atomic():
     payment_data = {
         "vendor": vendor.id,
         "supplier_bill": bill.id,
+        "idempotency_key": uuid4().hex,
         "payment_date": timezone.localdate().isoformat(),
         "amount": "500.00",
         "payment_method": "bank_transfer",
@@ -280,6 +290,7 @@ with transaction.atomic():
 
     payment_data["amount"] = "660.00"
     payment_data["reference"] = "PAY-SMOKE-2"
+    payment_data["idempotency_key"] = uuid4().hex
     response = client.post("/purchasing/supplier-payments/store", payment_data)
     check("create final payment redirects", response.status_code == 302)
     bill.refresh_from_db()
@@ -307,6 +318,7 @@ with transaction.atomic():
         {
             "vendor": vendor.id,
             "supplier_bill": new_bill.id,
+            "idempotency_key": uuid4().hex,
             "payment_date": timezone.localdate().isoformat(),
             "amount": "500.00",
             "payment_method": "cash",
@@ -344,11 +356,11 @@ with transaction.atomic():
 
     # --- Permission boundaries ----------------------------------------------------
     client.logout()
-    check("sales login", client.login(email="sales@sora.com", password="sales123"))
+    check("sales login", client.login(email=sales_email, password=sales_password))
     response = client.get("/purchasing/dashboard")
     check("sales blocked from purchasing (403)", response.status_code == 403)
     client.logout()
-    check("manager login", client.login(email="manager@sora.com", password="manager123"))
+    check("manager login", client.login(email=manager_email, password=manager_password))
     get("/purchasing/dashboard")
     order_count = PurchaseOrder.objects.count()
     response = client.post(

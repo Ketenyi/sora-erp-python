@@ -7,3 +7,6 @@ reportlab>=4.0
 cryptography>=42
 dnspython>=2.6
 segno>=1.6
+whitenoise>=6.9
+waitress>=3.0
+pyinstaller>=6.22

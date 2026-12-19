@@ -1,0 +1,21 @@
+<service>
+  <id>VelldotERP</id>
+  <name>Velldot ERP</name>
+  <description>Velldot ERP web application and licensing gateway</description>
+  <executable>%BASE%\runtime\VelldotERP.exe</executable>
+  <arguments></arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <startmode>Automatic</startmode>
+  <depend>postgresql-x64-19</depend>
+  <priority>Normal</priority>
+  <stoptimeout>20 sec</stoptimeout>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <log mode="roll-by-size">
+    <path>%BASE%\logs</path>
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+</service>

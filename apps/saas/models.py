@@ -1,4 +1,4 @@
-"""Control-plane models for SORA Cloud: tenants, licences, billing and settings."""
+"""Control-plane models for Velldot Cloud: tenants, licences, billing and settings."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+
+from apps.core.crypto import encrypt_secret
 
 TENANT_STATUS_CHOICES = [
     ("trial", "Trial"),
@@ -81,6 +83,103 @@ class SaasModule(models.Model):
         return self.brand_name or self.name
 
 
+class TenantLicense(models.Model):
+    """Signed, tenant-bound entitlement record for offline/installer activation."""
+
+    STATUS_CHOICES = [
+        ("pending", "Pending activation"),
+        ("active", "Active"),
+        ("expired", "Expired"),
+        ("suspended", "Suspended"),
+        ("revoked", "Revoked"),
+    ]
+
+    license_id = models.UUIDField(unique=True)
+    tenant = models.ForeignKey(
+        "Tenant",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="licenses",
+    )
+    organization_name = models.CharField(max_length=255)
+    organization_email = models.EmailField(max_length=255)
+    module_codes = models.JSONField(default=list, blank=True)
+    max_users = models.IntegerField(default=10)
+    valid_from = models.DateTimeField(default=timezone.now)
+    valid_until = models.DateTimeField()
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default="pending",
+        db_index=True,
+    )
+    payload = models.TextField(blank=True)
+    signature = models.CharField(max_length=64, blank=True)
+    signing_secret_encrypted = models.TextField(blank=True)
+    machine_fingerprint = models.CharField(max_length=64, blank=True)
+    activated_at = models.DateTimeField(null=True, blank=True)
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="issued_tenant_licenses",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "saas_tenant_licenses"
+        ordering = ["-created_at"]
+
+    @property
+    def is_effectively_active(self) -> bool:
+        if self.status != "active" or timezone.now() > self.valid_until:
+            return False
+        if timezone.now() < self.valid_from:
+            return False
+        return True
+
+    def __str__(self):
+        return f"{self.license_id} · {self.organization_name}"
+
+
+class LicenseAuditLog(models.Model):
+    """Audit trail for license issuance and activation attempts."""
+
+    license = models.ForeignKey(
+        TenantLicense,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="audit_logs",
+    )
+    tenant = models.ForeignKey(
+        "Tenant",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="license_audit_logs",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    action = models.CharField(max_length=50)
+    details = models.TextField(blank=True)
+    ip_address = models.CharField(max_length=45, blank=True)
+    user_agent = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "saas_license_audit_logs"
+        ordering = ["-created_at"]
+
+
 class SaasPlan(models.Model):
     """Commercial bundle shown on the public pricing page."""
 
@@ -122,7 +221,7 @@ class Tenant(models.Model):
     phone_number = models.CharField(max_length=50, blank=True)
     brand_name = models.CharField(max_length=255, blank=True)
     logo_url = models.CharField(max_length=500, blank=True)
-    primary_color = models.CharField(max_length=20, blank=True, default="#FFD700")
+    primary_color = models.CharField(max_length=20, blank=True, default="#126EF5")
     currency = models.CharField(max_length=10, default="KES")
     timezone_name = models.CharField(max_length=64, blank=True, default="Africa/Nairobi")
 
@@ -177,6 +276,14 @@ class Tenant(models.Model):
     @property
     def is_trial(self):
         return self.status == "trial" and self.effective_status == "trial"
+
+    @property
+    def has_active_paid_subscription(self):
+        return (
+            self.effective_status == "active"
+            and self.plan_id is not None
+            and not self.is_locked
+        )
 
     @property
     def trial_days_left(self):
@@ -273,11 +380,11 @@ class TenantDomain(models.Model):
 
     @property
     def verification_record_name(self):
-        return f"_sora-verification.{self.hostname}"
+        return f"_velldot-verification.{self.hostname}"
 
     @property
     def verification_record_value(self):
-        return f"sora-verify={self.verification_token}"
+        return f"velldot-verify={self.verification_token}"
 
     @property
     def is_verified(self):
@@ -347,6 +454,7 @@ class TenantModule(models.Model):
             ("trial", "Trial"),
             ("plan", "Plan"),
             ("addon", "Add-on"),
+            ("license", "Signed licence"),
             ("manual", "Manual override"),
         ],
         default="manual",
@@ -446,7 +554,7 @@ class AnnouncementDismissal(models.Model):
 
 
 class PlatformSetting(models.Model):
-    """Zero-hardcoding global settings store for SORA Cloud."""
+    """Zero-hardcoding global settings store for Velldot Cloud."""
 
     key = models.CharField(max_length=100, unique=True)
     value = models.TextField(blank=True)
@@ -478,6 +586,11 @@ class PlatformSetting(models.Model):
 
     def __str__(self):
         return self.key
+
+    def save(self, *args, **kwargs):
+        if self.value_type == "secret":
+            self.value = encrypt_secret(self.value or "")
+        super().save(*args, **kwargs)
 
     @property
     def typed_value(self):
@@ -548,7 +661,7 @@ SALES_LEAD_STATUSES = [
 
 
 class SalesLead(models.Model):
-    """Public website enquiry feeding the SORA Cloud sales pipeline.
+    """Public website enquiry feeding the Velldot Cloud sales pipeline.
 
     Leads intentionally live on the control plane, not inside a tenant, because
     they exist before a workspace is provisioned.

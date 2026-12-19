@@ -1,14 +1,14 @@
 {% extends "saas/public_base.html" %}
 {% load humanize %}
 
-{% block title %}{{ platform.site_meta_title_pricing|default:"Pricing" }} — {{ platform.platform_name|default:"SORA ERP" }}{% endblock %}
+{% block title %}{{ platform.site_meta_title_pricing|default:"Pricing" }} — {{ platform.platform_name|default:"Velldot ERP" }}{% endblock %}
 
 {% block content %}
 <section class="pub-page-head">
     <div class="pub-shell">
-        <span class="pub-eyebrow"><i class="fas fa-calculator"></i> {{ platform.site_pricing_page_kicker|default:"Simple, modular pricing" }}</span>
-        <h1>{{ platform.site_pricing_page_title|default:"Pay for the modules you run." }}</h1>
-        <p>{{ site.pricing_page_lead|default:"Every workspace starts with a free trial." }}</p>
+        <span class="pub-eyebrow"><i class="fas fa-layer-group"></i> {{ platform.site_pricing_page_kicker|default:"Velldot editions" }}</span>
+        <h1>{{ platform.site_pricing_page_title|default:"Choose the edition that fits your team." }}</h1>
+        <p>{{ site.pricing_page_lead|default:"Compare edition pricing. Module capabilities are listed separately below." }}</p>
     </div>
 </section>
 
@@ -25,21 +25,21 @@
         <div class="pub-plan-grid">
             {% for card in plans %}
             <div class="pub-plan-card {% if card.plan.code == 'business' %}featured{% endif %}"
-                 data-monthly="{{ card.plan.monthly_price|floatformat:2 }}"
-                 data-yearly="{{ card.plan.yearly_price|floatformat:2 }}">
+                 data-monthly="{{ card.monthly_user_rate|floatformat:2 }}"
+                 data-yearly="{{ card.yearly_user_rate|floatformat:2 }}">
                 {% if card.plan.code == 'business' %}<span class="pub-plan-flag">{{ copy.plan_flag }}</span>{% endif %}
                 <h3>{{ card.plan.name }}</h3>
                 <p class="tagline">{{ card.plan.tagline }}</p>
                 <div class="pub-plan-price">
                     <strong class="plan-price" data-currency="{{ platform.default_currency|default:'KES' }}"
-                            data-monthly-suffix="{{ copy.price_month_suffix }}"
-                            data-yearly-suffix="{{ copy.price_year_suffix }}">
-                        {{ platform.default_currency|default:"KES" }} {{ card.plan.monthly_price|floatformat:0|intcomma }}
+                            data-monthly-suffix="/user/month"
+                            data-yearly-suffix="/user/year">
+                        {{ platform.default_currency|default:"KES" }} {{ card.monthly_user_rate|floatformat:0|intcomma }}
                     </strong>
-                    <span class="price-cycle">{{ copy.price_month_suffix }}</span>
+                    <span class="price-cycle">/user/month</span>
                 </div>
-                <div class="pub-plan-yearly" data-yearly-text="{% if card.plan.yearly_price %}{{ platform.default_currency|default:'KES' }} {{ card.plan.yearly_price|floatformat:0|intcomma }} {{ copy.price_yearly_suffix }}{% endif %}">
-                    {% if card.plan.yearly_price %}{{ platform.default_currency|default:"KES" }} {{ card.plan.yearly_price|floatformat:0|intcomma }} {{ copy.price_yearly_suffix }}{% endif %}
+                <div class="pub-plan-yearly">
+                    {{ platform.default_currency|default:"KES" }} {{ card.yearly_user_rate|floatformat:0|intcomma }} / user / year (2 months free)
                 </div>
                 <div class="pub-plan-modules">
                     {% for name in card.module_names %}<span>{{ name }}</span>{% endfor %}
@@ -59,65 +59,29 @@
             </div>
             {% endfor %}
         </div>
-        <p class="pub-note">{{ platform.site_pricing_note|default:"Prices exclude applicable taxes." }} {{ copy.pricing_custom_note }} <a href="/contact" style="color:#a16207;font-weight:700;">{{ copy.pricing_custom_link }}</a>.</p>
+        <p class="pub-note">{{ platform.site_pricing_note|default:"Prices exclude applicable taxes." }} {{ copy.pricing_custom_note }} <a href="/contact" style="color:#0759D1;font-weight:700;">{{ copy.pricing_custom_link }}</a>.</p>
     </div>
 </section>
 
-<section class="pub-section alt">
+<section class="pub-section alt" id="modules">
     <div class="pub-shell">
         <div class="pub-section-head">
-            <div class="pub-kicker">{{ platform.site_pricing_calc_kicker|default:"Build your own" }}</div>
-            <h2>{{ platform.site_pricing_calc_title|default:"Pick only the modules you need" }}</h2>
-            <p>{{ site.pricing_calc_lead|default:"Select modules to see an indicative monthly total." }}</p>
+            <div class="pub-kicker">Module capabilities</div>
+            <h2>Explore the modules included across Velldot editions.</h2>
+            <p>Each card describes the work a module supports. Module cards do not show separate prices; prices are shown for editions above.</p>
         </div>
-
-        <div class="pub-calculator" id="moduleCalculator"
-             data-per-month="{{ copy.pricing_calc_per_month|escapejs }}"
-             data-per-year="{{ copy.pricing_calc_per_year|escapejs }}"
-             data-billed-monthly="{{ copy.pricing_calc_billed_monthly|escapejs }}"
-             data-billed-yearly="{{ copy.pricing_calc_billed_yearly|escapejs }}"
-             data-empty="{{ copy.pricing_calc_empty|escapejs }}"
-             data-empty-yearly="{{ copy.pricing_calc_empty_yearly|escapejs }}">
-            <div class="pub-calc-card">
-                <h3>{{ copy.pricing_calc_modules_title }}</h3>
-                <p class="muted">{{ copy.pricing_calc_modules_body }}</p>
-                <div class="pub-calc-modules">
-                    {% for module in modules %}
-                    <div class="pub-calc-module">
-                        <label>
-                            <input type="checkbox" name="calc_module" value="{{ module.code }}"
-                                   data-price="{{ module.monthly_price|floatformat:2 }}"
-                                   data-name="{{ module.brand_name|default:module.name }}">
-                            {{ module.brand_name|default:module.name }}
-                        </label>
-                        <span>{{ platform.default_currency|default:"KES" }} {{ module.monthly_price|floatformat:0|intcomma }}</span>
-                    </div>
-                    {% endfor %}
+        <div class="pub-module-grid">
+            {% for module in modules %}
+            <article class="pub-module-card">
+                <div class="pub-module-icon"><i class="fas fa-{{ module.icon }}"></i></div>
+                <h3>{{ module.brand_name|default:module.name }}</h3>
+                <p>{{ module.description }}</p>
+                <div class="pub-module-foot">
+                    <span>Available in selected editions</span>
+                    <i class="fas fa-arrow-right" style="color:#cbd5e1;"></i>
                 </div>
-                <p class="pub-calc-note">
-                    {{ copy.pricing_calc_note }}
-                </p>
-            </div>
-
-            <div class="pub-calc-card">
-                <h3>{{ copy.pricing_calc_estimate_title }}</h3>
-                <p class="muted">{{ copy.pricing_calc_estimate_body }}</p>
-                <div class="pub-toggle" id="calcCycle">
-                    <button type="button" class="active" data-cycle="monthly">{{ copy.pricing_toggle_monthly }}</button>
-                    <button type="button" data-cycle="yearly">{{ copy.pricing_toggle_yearly }}</button>
-                </div>
-                <div class="pub-calc-total">
-                    <div>
-                        <small>{{ copy.pricing_calc_total_label }}</small>
-                        <strong id="calcTotal">{{ platform.default_currency|default:"KES" }} 0</strong>
-                    </div>
-                    <span id="calcCycleLabel" style="color:#64748b;font-size:11px;font-weight:700;">{{ copy.pricing_calc_per_month }}</span>
-                </div>
-                <p class="pub-calc-note" id="calcSaving">{{ copy.pricing_calc_empty }}</p>
-                <a href="/signup" class="pub-btn pub-btn-gold pub-btn-block" id="calcStart">
-                    <i class="fas fa-rocket"></i> {{ platform.site_pricing_calc_cta|default:"Start trial with these modules" }}
-                </a>
-            </div>
+            </article>
+            {% endfor %}
         </div>
     </div>
 </section>
@@ -138,11 +102,6 @@
 <script>
 (function () {
     const currency = "{{ platform.default_currency|default:'KES'|escapejs }}";
-
-    function formatMoney(value) {
-        return currency + " " + Math.round(value).toLocaleString();
-    }
-
     // Plan monthly / yearly switch
     const planButtons = document.querySelectorAll("#billingToggle button");
     planButtons.forEach(function (button) {
@@ -167,56 +126,6 @@
         });
     });
 
-    // Module calculator
-    const boxes = document.querySelectorAll('input[name="calc_module"]');
-    const totalEl = document.getElementById("calcTotal");
-    const savingEl = document.getElementById("calcSaving");
-    const labelEl = document.getElementById("calcCycleLabel");
-    const startLink = document.getElementById("calcStart");
-    const cycleButtons = document.querySelectorAll("#calcCycle button");
-    const calculator = document.getElementById("moduleCalculator");
-    const calcCopy = calculator ? calculator.dataset : {};
-    let cycle = "monthly";
-
-    function selectedModules() {
-        return Array.from(boxes).filter(function (box) { return box.checked; });
-    }
-
-    function updateTotal() {
-        const modules = selectedModules();
-        const monthly = modules.reduce(function (sum, box) {
-            return sum + parseFloat(box.dataset.price || "0");
-        }, 0);
-        let total = monthly;
-        let note = calcCopy.billedMonthly || "Billed monthly. Cancel or change modules at any time.";
-        if (cycle === "yearly") {
-            total = monthly * 12;
-            note = calcCopy.billedYearly || "Yearly billing includes two months free.";
-        }
-        totalEl.textContent = formatMoney(total);
-        labelEl.textContent = cycle === "yearly"
-            ? (calcCopy.perYear || "per year")
-            : (calcCopy.perMonth || "per month");
-        if (!modules.length) {
-            note = cycle === "yearly"
-                ? (calcCopy.emptyYearly || "Select at least one module to see your yearly estimate.")
-                : (calcCopy.empty || "Select at least one module to see your estimate.");
-        }
-        savingEl.textContent = note;
-        const codes = modules.map(function (box) { return box.value; });
-        startLink.href = codes.length ? "/signup?modules=" + encodeURIComponent(codes.join(",")) : "/signup";
-    }
-
-    boxes.forEach(function (box) { box.addEventListener("change", updateTotal); });
-    cycleButtons.forEach(function (button) {
-        button.addEventListener("click", function () {
-            cycleButtons.forEach(function (b) { b.classList.remove("active"); });
-            button.classList.add("active");
-            cycle = button.dataset.cycle;
-            updateTotal();
-        });
-    });
-    updateTotal();
 })();
 </script>
 {% endblock %}

@@ -1,4 +1,6 @@
-"""Backfill tenant ownership for existing data and enforce it at the database level."""
+"""Backfill legacy rows only into an explicitly selected workspace."""
+
+import os
 
 import django.db.models.deletion
 from django.db import migrations, models
@@ -138,22 +140,35 @@ SCOPED_MODELS = [
 
 
 def backfill_tenants(apps, schema_editor):
-    Tenant = apps.get_model("saas", "Tenant")
-    tenant = Tenant.objects.filter(slug="sora-demo").first()
-    if tenant is None:
-        tenant = Tenant.objects.order_by("id").first()
-    if tenant is None:
-        for label in SCOPED_MODELS:
-            model = apps.get_model("core", label)
-            if model.objects.using(schema_editor.connection.alias).exists():
-                raise RuntimeError(
-                    "Tenant-owned rows exist but no workspace is available to own them."
-                )
-        return
     using = schema_editor.connection.alias
+    unscoped_models = []
     for label in SCOPED_MODELS:
         model = apps.get_model("core", label)
-        model.objects.using(using).filter(tenant_id__isnull=True).update(tenant_id=tenant.pk)
+        if model.objects.using(using).filter(tenant_id__isnull=True).exists():
+            unscoped_models.append(label)
+    if not unscoped_models:
+        return
+
+    slug = os.getenv("VELLDOT_LEGACY_TENANT_SLUG", "").strip()
+    if not slug:
+        raise RuntimeError(
+            "Legacy workspace-owned rows need an explicit owner. Create the workspace "
+            "with `manage.py bootstrap_admin`, then rerun this migration with "
+            "VELLDOT_LEGACY_TENANT_SLUG set to its slug."
+        )
+
+    Tenant = apps.get_model("saas", "Tenant")
+    tenant = Tenant.objects.using(using).filter(slug=slug).first()
+    if tenant is None:
+        raise RuntimeError(
+            f"No workspace exists with slug {slug!r}; legacy rows were not changed."
+        )
+
+    for label in unscoped_models:
+        model = apps.get_model("core", label)
+        model.objects.using(using).filter(tenant_id__isnull=True).update(
+            tenant_id=tenant.pk
+        )
 
 
 class Migration(migrations.Migration):

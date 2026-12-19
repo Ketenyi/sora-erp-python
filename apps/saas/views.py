@@ -1,4 +1,4 @@
-"""Public portal, tenant billing and SORA Cloud Control views."""
+"""Public portal, tenant billing and Velldot Cloud Control views."""
 
 from __future__ import annotations
 
@@ -15,13 +15,14 @@ from django.contrib.auth import login as auth_login
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q, Sum
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from apps.core.crypto import decrypt_secret
 from apps.core.models import User
 from apps.core.services import save_company_settings
 from apps.core.ui import paginate
@@ -31,6 +32,7 @@ from apps.saas.domains import (
     claim_domain,
     disable_domain,
     dns_target,
+    platform_origin,
     remove_domain,
     set_primary_domain,
     verify_domain,
@@ -87,6 +89,13 @@ from apps.saas.models import (
     TenantMembership,
     TenantModule,
     TenantPayment,
+    TenantLicense,
+    LicenseAuditLog,
+)
+from apps.saas.pricing import (
+    active_workspace_users,
+    plan_monthly_user_rate,
+    tenant_charge,
 )
 from apps.saas.services import (
     all_modules,
@@ -111,6 +120,9 @@ from apps.saas.services import (
     tenant_metrics,
     toggle_tenant_module,
     trial_banner,
+    activate_tenant_license_file,
+    issue_tenant_license,
+    tenant_license,
 )
 
 SETTING_GROUPS = [
@@ -134,7 +146,7 @@ def cloud_required(view):
         if not request.user.is_authenticated:
             return redirect(f"/login?next={quote(request.get_full_path())}")
         if not getattr(request.user, "is_platform_admin", False):
-            raise PermissionDenied("SORA Cloud Control is restricted to platform administrators.")
+            raise PermissionDenied("Velldot Cloud Control is restricted to platform administrators.")
         return view(request, *args, **kwargs)
 
     return wrapper
@@ -161,6 +173,7 @@ def _plan_cards(copy=None):
     cta_template = (copy or {}).get("plan_cta") or "Start with {plan}"
     cards = []
     for plan in public_plans():
+        monthly_user_rate = plan_monthly_user_rate(plan)
         names = [
             modules[code].brand_name if code in modules else code
             for code in (plan.included_modules or [])
@@ -172,6 +185,8 @@ def _plan_cards(copy=None):
         cards.append(
             {
                 "plan": plan,
+                "monthly_user_rate": monthly_user_rate,
+                "yearly_user_rate": monthly_user_rate * 10,
                 "module_names": names,
                 "features": features,
                 "cta": render_placeholders(cta_template, {"plan": plan.name}),
@@ -200,7 +215,7 @@ def _public_site_context(data):
     trial_days = data.get("trial_days") or 30
     placeholders = {
         "trial_days": trial_days,
-        "platform": data.get("platform_name") or "SORA ERP",
+        "platform": data.get("platform_name") or "Velldot ERP",
         "company": data.get("site_mock_company") or "Apex Networks",
     }
     copy = {
@@ -347,7 +362,7 @@ def signup(request):
                     first_name=form.cleaned_data["first_name"],
                     last_name=form.cleaned_data["last_name"],
                     phone=form.cleaned_data["phone"],
-                    module_codes=form.cleaned_data["modules"],
+                    module_codes=selected_modules,
                 )
             except ValueError as exc:
                 form.add_error("email", str(exc))
@@ -395,6 +410,44 @@ def signup(request):
             "modules": available_modules(),
             "selected_modules": selected_modules,
             **site_context,
+        },
+    )
+
+
+@require_http_methods(["GET", "POST"])
+def licence_activate(request):
+    """Activate an issued licence file or prepare activation for first login."""
+    tenant = getattr(request, "tenant", None)
+    if request.method == "POST":
+        uploaded = request.FILES.get("license_file")
+        if uploaded is None:
+            messages.error(request, "Upload a Velldot licence file.")
+        else:
+            try:
+                licence = activate_tenant_license_file(
+                    document=uploaded,
+                    tenant=tenant,
+                    user=request.user if request.user.is_authenticated else None,
+                    request=request,
+                )
+            except ValueError as exc:
+                messages.error(request, str(exc))
+            else:
+                messages.success(
+                    request,
+                    f"Licence activated for {licence.organization_name}.",
+                )
+                if request.user.is_authenticated:
+                    return redirect("/dashboard")
+                return redirect("/login")
+    licence = tenant_license(tenant)
+    return render(
+        request,
+        "saas/license_activate.html",
+        {
+            "page_title": "Activate licence",
+            "tenant": tenant,
+            "licence": licence,
         },
     )
 
@@ -516,6 +569,7 @@ def billing(request):
     tenant.refresh_from_db()
     payments = tenant.payments.select_related("plan").order_by("-created_at")[:25]
     modules = enabled_module_map(tenant)
+    active_users = active_workspace_users(tenant)
     plans = public_plans()
     domains = list(tenant.domains.all()) if is_admin else []
     try:
@@ -534,6 +588,17 @@ def billing(request):
             "payments": payments,
             "payments_pending": tenant.payments.filter(status="pending").count(),
             "licence_rows": list(modules.values()),
+            "active_user_count": active_users,
+            "current_monthly_total": (
+                tenant_charge(tenant, cycle="monthly")
+                if tenant.plan_id
+                else Decimal("0.00")
+            ),
+            "current_yearly_total": (
+                tenant_charge(tenant, cycle="yearly")
+                if tenant.plan_id
+                else Decimal("0.00")
+            ),
             "trial": trial_banner(tenant),
             "plans": plans,
             "platform": settings_data,
@@ -541,6 +606,10 @@ def billing(request):
             "domains": domains,
             "domain_form": DomainClaimForm(),
             "domain_limit": domain_limit,
+            "custom_domains_enabled": (
+                tenant.has_active_paid_subscription
+            ),
+            "platform_url": platform_origin(),
             "dns_target": dns_target(request),
             "page_title": "Billing & Plan",
             "locked": tenant.is_locked,
@@ -558,9 +627,13 @@ def _domain_tenant(request) -> Tenant:
     return tenant
 
 
-def _domain_write_allowed(request, tenant) -> bool:
-    if tenant.is_locked:
-        messages.error(request, "Custom domains are read-only until the subscription is renewed.")
+def _domain_write_allowed(request, tenant, *, require_paid=True) -> bool:
+    if require_paid and not tenant.has_active_paid_subscription:
+        messages.error(
+            request,
+            "Custom domains are available only with an active paid Velldot subscription. "
+            "Use your Velldot workspace address until a paid plan is active.",
+        )
         return False
     return True
 
@@ -638,8 +711,6 @@ def billing_domain_primary(request, domain_id: int):
 @require_POST
 def billing_domain_remove(request, domain_id: int):
     tenant = _domain_tenant(request)
-    if not _domain_write_allowed(request, tenant):
-        return redirect("/billing/#domains")
     domain = get_object_or_404(TenantDomain, pk=domain_id, tenant=tenant)
     host = domain.hostname
     remove_domain(domain, actor=request.user, ip_address=_client_ip(request))
@@ -794,8 +865,7 @@ def billing_mpesa_status(request, pk):
 @csrf_exempt
 @require_POST
 def stripe_webhook(request):
-    settings_data = platform_settings()
-    secret = settings_data.get("stripe_webhook_secret") or ""
+    secret = decrypt_secret(platform_settings().get("stripe_webhook_secret") or "")
     signature = request.META.get("HTTP_STRIPE_SIGNATURE", "")
     if not secret:
         return JsonResponse({"error": "Stripe webhook secret is not configured."}, status=400)
@@ -934,7 +1004,7 @@ def licence_manifest_view(request):
 
 
 # ---------------------------------------------------------------------------
-# SORA Cloud Control
+# Velldot Cloud Control
 # ---------------------------------------------------------------------------
 @cloud_required
 def cloud_dashboard(request):
@@ -1093,7 +1163,7 @@ def cloud_lead_create(request):
                 lead=lead,
                 actor=request.user,
                 kind="note",
-                note="Lead added from SORA Cloud.",
+                note="Lead added from Velldot Cloud.",
             )
             messages.success(request, f"Lead for {lead.company or lead.name} created.")
             return redirect(f"/cloud/leads/{lead.id}/")
@@ -1309,7 +1379,7 @@ def cloud_tenant_create(request):
                     tenant=tenant,
                     actor=request.user,
                     action="workspace.created_by_cloud",
-                    details="Workspace provisioned from SORA Cloud Control.",
+                    details="Workspace provisioned from Velldot Cloud Control.",
                     ip_address=_client_ip(request),
                 )
                 email_sent = send_welcome_email(
@@ -1353,10 +1423,12 @@ def cloud_tenant_detail(request, tenant_id):
     ).order_by("-started_at")[:8]
     now = timezone.now()
     mrr = (
-        plan_monthly_value(tenant.plan, tenant.billing_cycle)
+        tenant_charge(tenant, cycle=tenant.billing_cycle)
+        / (Decimal("12") if tenant.billing_cycle == "yearly" else Decimal("1"))
         if tenant.effective_status == "active"
         else Decimal("0.00")
     )
+    tenant_licence = tenant_license(tenant)
     return render(
         request,
         "saas/cloud/tenant_detail.html",
@@ -1378,9 +1450,78 @@ def cloud_tenant_detail(request, tenant_id):
             "admins": tenant_admins(tenant),
             "domains": list(tenant.domains.all()),
             "now": now,
+            "tenant_license": tenant_licence,
             "page_title": tenant.company_name,
         },
     )
+
+
+@cloud_required
+@require_POST
+def cloud_issue_license(request, tenant_id):
+    tenant = get_object_or_404(Tenant, pk=tenant_id)
+    module_codes = [
+        code for code in request.POST.getlist("module_codes") if code.strip()
+    ]
+    try:
+        max_users = int(request.POST.get("max_users") or tenant.max_users or 10)
+    except (TypeError, ValueError):
+        messages.error(request, "Seat limit must be a whole number.")
+        return redirect(f"/cloud/tenants/{tenant.id}/")
+    try:
+        valid_days = int(request.POST.get("valid_days") or 365)
+        if valid_days < 1:
+            raise ValueError
+    except (TypeError, ValueError):
+        messages.error(request, "Validity period must be a positive whole number.")
+        return redirect(f"/cloud/tenants/{tenant.id}/")
+    expires = timezone.now() + timedelta(days=valid_days)
+    try:
+        result = issue_tenant_license(
+            tenant,
+            organization_email=tenant.admin_email,
+            module_codes=module_codes,
+            max_users=max_users,
+            valid_until=expires,
+            actor=request.user,
+        )
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect(f"/cloud/tenants/{tenant.id}/")
+
+    LicenseAuditLog.objects.create(
+        license=result["license"],
+        tenant=tenant,
+        actor=request.user,
+        action="license.download_ready",
+        details=f"Licence {result['license'].license_id} issued for {len(module_codes)} module(s).",
+        ip_address=_client_ip(request),
+        user_agent=(request.META.get("HTTP_USER_AGENT") or "")[:500],
+    )
+    messages.success(
+        request,
+        "Licence issued and active. Download the signed licence file for this workspace.",
+    )
+    return redirect(f"/cloud/tenants/{tenant.id}/")
+
+
+@cloud_required
+@require_GET
+def cloud_download_license(request, license_id):
+    license_row = get_object_or_404(TenantLicense, pk=license_id)
+    payload = json.loads(license_row.payload or "{}")
+    document = {
+        "format": "velldot-license",
+        "payload": payload,
+        "signature": license_row.signature,
+    }
+    filename = f"velldot-{license_row.tenant.slug if license_row.tenant else 'license'}.license.json"
+    response = HttpResponse(
+        json.dumps(document, indent=2, sort_keys=True),
+        content_type="application/json",
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
 
 
 @cloud_required
@@ -1393,7 +1534,7 @@ def cloud_tenant_domain_revoke(request, tenant_id, domain_id):
         disable_domain(
             domain,
             actor=request.user,
-            reason=reason or "Revoked from SORA Cloud Control.",
+            reason=reason or "Revoked from Velldot Cloud Control.",
             ip_address=_client_ip(request),
         )
     except DomainError as exc:
@@ -1414,7 +1555,7 @@ def cloud_tenant_edit(request, tenant_id):
             tenant=tenant,
             actor=request.user,
             action="workspace.updated",
-            details="Tenant profile updated from SORA Cloud Control.",
+            details="Tenant profile updated from Velldot Cloud Control.",
             ip_address=_client_ip(request),
         )
         messages.success(request, "Tenant details updated.")
@@ -1598,13 +1739,13 @@ def cloud_impersonate(request, tenant_id):
         tenant=tenant,
         actor=platform_admin,
         action="support.impersonation_started",
-        details=f"SORA support signed in as {membership.user.get_full_name()}. {reason}".strip(),
+        details=f"Velldot support signed in as {membership.user.get_full_name()}. {reason}".strip(),
         ip_address=_client_ip(request),
     )
     messages.info(
         request,
         f"Support mode: you are viewing {tenant.company_name} as {membership.user.get_full_name()}. "
-        "Use the return banner to go back to SORA Cloud.",
+        "Use the return banner to go back to Velldot Cloud.",
     )
     return redirect(tenant_landing_url(tenant))
 
@@ -1628,7 +1769,7 @@ def cloud_return(request):
     auth_login(request, platform_admin, backend="django.contrib.auth.backends.ModelBackend")
     for key in ("sora_impersonator_id", "sora_impersonation_log_id", "sora_tenant_id"):
         request.session.pop(key, None)
-    messages.success(request, "You are back in SORA Cloud Control.")
+    messages.success(request, "You are back in Velldot Cloud Control.")
     if tenant_id:
         return redirect(f"/cloud/tenants/{tenant_id}/")
     return redirect("/cloud/")
@@ -1749,13 +1890,16 @@ def cloud_announcement_toggle(request, pk):
 
 @cloud_required
 def cloud_plans(request):
-    plans = SaasPlan.objects.all().order_by("sort_order", "monthly_price")
+    plans = SaasPlan.objects.all().order_by("sort_order", "name")
     module_lookup = module_map()
     rows = []
     for plan in plans:
+        monthly_user_rate = plan_monthly_user_rate(plan)
         rows.append(
             {
                 "plan": plan,
+                "monthly_user_rate": monthly_user_rate,
+                "yearly_user_rate": monthly_user_rate * 10,
                 "modules": [
                     module_lookup[code].brand_name
                     for code in (plan.included_modules or [])

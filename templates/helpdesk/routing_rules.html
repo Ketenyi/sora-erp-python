@@ -11,7 +11,7 @@
 <div class="page-head">
     <div>
         <h1><i class="fas fa-route"></i> Routing Rules</h1>
-        <p>Classify inbound requests, set priority and send them to the right technician.</p>
+        <p>Classify inbound requests, set priority and route them to the right support team or agent.</p>
     </div>
     <div class="page-actions">
         <a href="/helpdesk/settings/routing/new" class="btn btn-primary"><i class="fas fa-plus"></i> New rule</a>
@@ -47,8 +47,9 @@
                         {% if not rule.set_priority and not rule.set_category %}&mdash;{% endif %}
                     </td>
                     <td style="font-size:12px;">
+                        {% if rule.team_name %}<div>{{ rule.team_name }}</div>{% endif %}
                         {% if rule.assignee_name %}{{ rule.assignee_name }}
-                        {% elif rule.round_robin %}Round robin
+                        {% elif rule.round_robin %}{% if rule.team_name %}Team round robin{% else %}Round robin{% endif %}
                         {% else %}<span class="text-muted">No change</span>{% endif %}
                     </td>
                     <td>{% if rule.notify_client %}<i class="fas fa-envelope" style="color:#10b981;"></i> Yes{% else %}<span class="text-muted">No</span>{% endif %}</td>

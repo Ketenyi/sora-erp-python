@@ -3,8 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}{{ platform.platform_name|default:"SORA ERP" }}{% endblock %}</title>
-    <meta name="description" content="{% block meta_description %}{{ platform.site_meta_description|default:"SORA ERP runs projects, finance, procurement, HR, inventory, sales and support in one modular platform." }}{% endblock %}">
+    <title>{% block title %}{{ platform.platform_name|default:"Velldot ERP" }}{% endblock %}</title>
+    <meta name="description" content="{% block meta_description %}{{ platform.site_meta_description|default:"Velldot ERP brings projects, finance, procurement, HR, inventory, sales and support together in one modular business platform." }}{% endblock %}">
+    <link rel="icon" type="image/svg+xml" href="{% static 'brand/velldot-mark.svg' %}">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{% static 'css/saas.css' %}">
@@ -15,11 +16,8 @@
         <div class="pub-shell">
             <nav class="pub-nav">
                 <a href="/" class="pub-brand">
-                    <span class="pub-logo-mark">{{ platform.platform_name|default:"SORA ERP"|slice:":1" }}</span>
-                    <span>
-                        {{ platform.platform_name|default:"SORA ERP" }}
-                        <small>{{ platform.site_brand_subtitle|default:"Modular business cloud" }}</small>
-                    </span>
+                    <img class="pub-logo-wordmark" src="{% static 'brand/velldot-wordmark.svg' %}" alt="Velldot">
+                    <small>BUSINESS CLOUD</small>
                 </a>
                 <div class="pub-nav-links">
                     <a href="/#modules">{{ copy.nav_modules|default:"Modules" }}</a>
@@ -60,8 +58,8 @@
             <div class="pub-footer-grid">
                 <div>
                     <a href="/" class="pub-brand">
-                        <span class="pub-logo-mark">{{ platform.platform_name|default:"SORA ERP"|slice:":1" }}</span>
-                        <span>{{ platform.platform_name|default:"SORA ERP" }}<small>{{ platform.site_brand_subtitle|default:"Modular business cloud" }}</small></span>
+                        <img class="pub-logo-wordmark" src="{% static 'brand/velldot-wordmark-white.svg' %}" alt="Velldot">
+                        <small>BUSINESS CLOUD</small>
                     </a>
                     <small>{{ platform.site_footer_blurb|default:platform.legal_footer|default:"Run projects, finance and operations from one connected system." }}</small>
                 </div>
@@ -69,13 +67,14 @@
                     <a href="/#modules">{{ copy.nav_modules|default:"Modules" }}</a>
                     <a href="/pricing">{{ copy.nav_pricing|default:"Pricing" }}</a>
                     <a href="/contact">{{ copy.nav_contact|default:"Contact" }}</a>
+                    <a href="/documentation/">Documentation</a>
                     <a href="/signup">{{ copy.footer_trial|default:"Start a trial" }}</a>
                     <a href="/login">{{ copy.nav_signin|default:"Sign in" }}</a>
                     {% if platform.support_email %}<a href="mailto:{{ platform.support_email }}">{{ copy.footer_support|default:"Support" }}</a>{% endif %}
                 </div>
             </div>
             <div style="margin-top:26px;padding-top:18px;border-top:1px solid rgba(255,255,255,.08);font-size:10.5px;color:#64748b;">
-                &copy; {% now "Y" %} {{ platform.platform_name|default:"SORA ERP" }}. All rights reserved.
+                &copy; {% now "Y" %} Overdott Technologies Limited. Velldot ERP and all modules, software, and documentation. All rights reserved. Unauthorized reproduction prohibited.
             </div>
         </div>
     </footer>

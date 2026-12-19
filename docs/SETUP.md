@@ -105,21 +105,27 @@ Only needed if the project is moved to another machine.
 3. Create the application role and database:
 
    ```bat
-   "%PGBIN%\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "CREATE ROLE sora LOGIN PASSWORD '<password>';"
-   "%PGBIN%\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "CREATE DATABASE sora_erp OWNER sora ENCODING 'UTF8';"
+   "%PGBIN%\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "CREATE ROLE Velldot LOGIN PASSWORD '<password>';"
+   "%PGBIN%\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "CREATE DATABASE sora_erp OWNER Velldot ENCODING 'UTF8';"
    ```
 
 4. Write `.env` with the matching `DATABASE_URL`.
 
-5. Apply schema and seed data:
+5. Apply the schema, then create the workspace owner explicitly:
 
    ```bat
    cd sora-erp-python
    ..\.venv\Scripts\python.exe manage.py migrate
-   ..\.venv\Scripts\python.exe manage.py seed_data --demo
+   set VELLDOT_BOOTSTRAP_PASSWORD=<secure-local-value>
+   ..\.venv\Scripts\python.exe manage.py bootstrap_admin --company-name "Local Workspace" --slug local --email owner@example.com --password-env VELLDOT_BOOTSTRAP_PASSWORD --module SORA_SALES_CRM
+   ..\.venv\Scripts\python.exe manage.py seed_data --tenant local
    ..\.venv\Scripts\python.exe manage.py seed_settings
-   ..\.venv\Scripts\python.exe manage.py seed_hr
    ```
+
+   Repeat `--module` for each required licence. Migrations never create a demo
+   workspace or promote a legacy administrator. For a pre-tenancy database with
+   unscoped rows, follow the staged `VELLDOT_LEGACY_TENANT_SLUG` procedure in the
+   README before completing migrations.
 
 6. Start the server and sign in at <http://127.0.0.1:8000/login>.
 
@@ -127,9 +133,15 @@ Only needed if the project is moved to another machine.
 
 | Command | Purpose | Idempotent |
 | --- | --- | --- |
-| `seed_data` | Company settings, permissions, roles, users; `--demo` adds clients, products, quotes, invoices, journals and demo employees | yes |
-| `seed_settings` | Email templates, SSO provider rows, integration defaults; `--force` refreshes template content | yes |
-| `seed_hr` | Departments, positions, leave types, attendance, payroll and recruitment demo data | yes |
+| `seed_data --tenant <slug>` | Workspace settings and tenant RBAC; `--demo` adds sample users and business data only to a demo workspace | yes |
+| `seed_settings` | Global email templates, SSO provider rows and integration defaults; `--force` refreshes template content | yes |
+| `seed_hr --tenant <slug>` | Demo departments, positions, leave, attendance, payroll and recruitment data | yes |
+| `seed_pm`, `seed_pos`, `seed_assets`, `seed_helpdesk` | Module-specific demo data for an explicit demo workspace | yes |
+
+Demo seeders require a workspace marked `is_demo`. Outside `DEBUG`, they also
+require `VELLDOT_ALLOW_DEMO_DATA=1`; use that override only on isolated staging.
+`seed_signatures --tenant <slug>` can prepare starter content for a real
+workspace, while its `--demo` option is subject to the same demo guard.
 
 ## Smoke tests
 
@@ -137,6 +149,10 @@ Run with `PYTHONPATH` set to the project root:
 
 ```bat
 set "PYTHONPATH=%CD%"
+set VELLDOT_ALLOW_SMOKE=1
+set VELLDOT_SMOKE_TENANT=<demo-workspace-slug>
+set VELLDOT_SMOKE_EMAIL=<demo-admin-email>
+set VELLDOT_SMOKE_PASSWORD=<demo-admin-password>
 ..\.venv\Scripts\python.exe scripts\smoke_pages.py     :: all parameterless GET routes
 ..\.venv\Scripts\python.exe scripts\smoke_settings.py :: settings forms + admin console
 ..\.venv\Scripts\python.exe scripts\smoke_hr_actions.py :: HR workflows
@@ -144,7 +160,9 @@ set "PYTHONPATH=%CD%"
 ..\.venv\Scripts\python.exe scripts\smoke_purchasing.py
 ```
 
-`smoke_pages.py` signs in as `admin@sora.com` and expects the seeded demo data.
+The scripts refuse to run without the explicit safety gate and demo workspace.
+Secondary-role checks use `VELLDOT_SMOKE_<ROLE>_EMAIL` and
+`VELLDOT_SMOKE_<ROLE>_PASSWORD`.
 
 ## Troubleshooting
 
@@ -156,7 +174,7 @@ Start the cluster with the `pg_ctl start` command above and check
 The password in `.env` no longer matches the role. Reset it:
 
 ```bat
-"%PGBIN%\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "ALTER ROLE sora PASSWORD '<new>';"
+"%PGBIN%\psql.exe" -h 127.0.0.1 -p 5433 -U postgres -c "ALTER ROLE Velldot PASSWORD '<new>';"
 ```
 
 Then update `DATABASE_URL` in `.env`.
@@ -185,17 +203,19 @@ Stop the server, then:
 
 ```bat
 "%PGBIN%\dropdb.exe" -h 127.0.0.1 -p 5433 -U postgres sora_erp
-"%PGBIN%\createdb.exe" -h 127.0.0.1 -p 5433 -U postgres -O sora sora_erp
+"%PGBIN%\createdb.exe" -h 127.0.0.1 -p 5433 -U postgres -O Velldot sora_erp
 ..\.venv\Scripts\python.exe manage.py migrate
-..\.venv\Scripts\python.exe manage.py seed_data --demo
+set VELLDOT_BOOTSTRAP_PASSWORD=<secure-local-value>
+..\.venv\Scripts\python.exe manage.py bootstrap_admin --company-name "Local Demo" --slug local-demo --email demo-owner@example.com --password-env VELLDOT_BOOTSTRAP_PASSWORD --demo-workspace
+..\.venv\Scripts\python.exe manage.py seed_data --tenant local-demo --demo
 ..\.venv\Scripts\python.exe manage.py seed_settings
 ```
 
 ## Backups
 
 ```bat
-"%PGBIN%\pg_dump.exe" -h 127.0.0.1 -p 5433 -U sora -Fc -d sora_erp -f sora_erp_backup.dump
-"%PGBIN%\pg_restore.exe" -h 127.0.0.1 -p 5433 -U sora -d sora_erp --clean --if-exists sora_erp_backup.dump
+"%PGBIN%\pg_dump.exe" -h 127.0.0.1 -p 5433 -U Velldot -Fc -d sora_erp -f sora_erp_backup.dump
+"%PGBIN%\pg_restore.exe" -h 127.0.0.1 -p 5433 -U Velldot -d sora_erp --clean --if-exists sora_erp_backup.dump
 ```
 
 Schedule daily dumps and keep copies off-machine. Also back up `uploads/` and `.env`

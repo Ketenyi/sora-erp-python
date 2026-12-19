@@ -65,7 +65,7 @@
                     <div class="receipt-meta"><span>Refund</span><strong>{{ refund.refund_number }}</strong></div>
                     <div class="receipt-meta"><span>Original sale</span><strong>{{ refund.sale.sale_number }}</strong></div>
                     <div class="receipt-meta"><span>Date</span><strong>{{ refund.created_at|date:"M d, Y H:i" }}</strong></div>
-                    <div class="receipt-meta"><span>Cashier</span><strong>{{ user_name }}</strong></div>
+                    <div class="receipt-meta"><span>Cashier</span><strong>{{ operator_name|default:user_name }}</strong></div>
                     <div class="receipt-meta">
                         <span>Customer</span>
                         <strong>{% if refund.sale.client %}{{ refund.sale.client.company_name }}{% elif refund.sale.customer_name %}{{ refund.sale.customer_name }}{% else %}Walk-in{% endif %}</strong>

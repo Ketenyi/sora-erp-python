@@ -229,7 +229,7 @@ def dashboard(request):
         request,
         "assets/dashboard.html",
         {
-            "page_title": "Asset Management - SORA ERP",
+            "page_title": "Asset Management - Velldot ERP",
             "stats": {
                 "assets": len(assets),
                 "active_assets": len(active_assets),
@@ -273,7 +273,7 @@ def register(request):
         request,
         "assets/register.html",
         {
-            "page_title": "Asset Register - SORA ERP",
+            "page_title": "Asset Register - Velldot ERP",
             "page_obj": page_obj,
             "assets": assets,
             "categories": AssetCategory.objects.order_by("category_name"),
@@ -352,7 +352,7 @@ def asset_create(request):
         request,
         "assets/asset_form.html",
         {
-            "page_title": "Register Asset - SORA ERP",
+            "page_title": "Register Asset - Velldot ERP",
             "form": form,
             "is_edit": False,
         },
@@ -380,7 +380,7 @@ def asset_edit(request, asset_id):
         request,
         "assets/asset_form.html",
         {
-            "page_title": f"Edit {asset.asset_code} - SORA ERP",
+            "page_title": f"Edit {asset.asset_code} - Velldot ERP",
             "form": form,
             "asset": asset,
             "is_edit": True,
@@ -436,7 +436,7 @@ def asset_detail(request, asset_id):
         request,
         "assets/asset_detail.html",
         {
-            "page_title": f"{asset.name} - SORA ERP",
+            "page_title": f"{asset.name} - Velldot ERP",
             "asset": asset,
             "category": category,
             "linked_agent": AssetAgent.objects.filter(asset_id=asset.id).first(),
@@ -559,7 +559,7 @@ def asset_status(request, asset_id):
         request,
         "assets/asset_status.html",
         {
-            "page_title": f"Retire {asset.asset_code} - SORA ERP",
+            "page_title": f"Retire {asset.asset_code} - Velldot ERP",
             "asset": asset,
             "target": request.GET.get("status") if request.GET.get("status") in {"retired", "disposed"} else "retired",
             "status_labels": STATUS_LABELS,
@@ -575,7 +575,7 @@ def asset_label(request, asset_id):
         request,
         "assets/label.html",
         {
-            "page_title": f"Label {asset.asset_code} - SORA ERP",
+            "page_title": f"Label {asset.asset_code} - Velldot ERP",
             "asset": asset,
             "label_url": request.build_absolute_uri(f"/assets/{asset.id}"),
         },
@@ -607,7 +607,7 @@ def categories(request):
         request,
         "assets/categories.html",
         {
-            "page_title": "Asset Categories - SORA ERP",
+            "page_title": "Asset Categories - Velldot ERP",
             "categories": rows,
             "can_create": access.can("assets", "create"),
             "can_edit": access.can("assets", "edit"),
@@ -638,7 +638,7 @@ def category_create(request):
         request,
         "assets/category_form.html",
         {
-            "page_title": "Add Asset Category - SORA ERP",
+            "page_title": "Add Asset Category - Velldot ERP",
             "form": form,
             "is_edit": False,
         },
@@ -666,7 +666,7 @@ def category_edit(request, category_id):
         request,
         "assets/category_form.html",
         {
-            "page_title": f"Edit {category.category_name} - SORA ERP",
+            "page_title": f"Edit {category.category_name} - Velldot ERP",
             "form": form,
             "category": category,
             "is_edit": True,
@@ -739,7 +739,7 @@ def maintenance(request):
         request,
         "assets/maintenance.html",
         {
-            "page_title": "Asset Maintenance - SORA ERP",
+            "page_title": "Asset Maintenance - Velldot ERP",
             "page_obj": page_obj,
             "rows": rows,
             "stats": _maintenance_stats(),
@@ -789,7 +789,7 @@ def maintenance_create(request):
         request,
         "assets/maintenance_form.html",
         {
-            "page_title": "Schedule Maintenance - SORA ERP",
+            "page_title": "Schedule Maintenance - Velldot ERP",
             "form": form,
             "is_edit": False,
         },
@@ -818,7 +818,7 @@ def maintenance_edit(request, maintenance_id):
         request,
         "assets/maintenance_form.html",
         {
-            "page_title": "Edit Maintenance - SORA ERP",
+            "page_title": "Edit Maintenance - Velldot ERP",
             "form": form,
             "item": item,
             "is_edit": True,
@@ -842,7 +842,7 @@ def maintenance_complete(request, maintenance_id):
             request,
             "assets/maintenance_complete.html",
             {
-                "page_title": f"Complete {item.title} - SORA ERP",
+                "page_title": f"Complete {item.title} - Velldot ERP",
                 "item": item,
                 "form": MaintenanceCompleteForm(
                     initial={
@@ -962,7 +962,7 @@ def depreciation(request):
         request,
         "assets/depreciation.html",
         {
-            "page_title": "Asset Depreciation - SORA ERP",
+            "page_title": "Asset Depreciation - Velldot ERP",
             "form": form,
             "year": year,
             "years": list(range(today.year, today.year - 5, -1)),
@@ -1104,7 +1104,7 @@ def agents(request):
         request,
         "assets/agents.html",
         {
-            "page_title": "Endpoint Agents - SORA ERP",
+            "page_title": "Endpoint Agents - Velldot ERP",
             "page_obj": page_obj,
             "agents": rows,
             "stats": _agent_stats(),
@@ -1139,7 +1139,7 @@ def agent_enrollment(request):
                 request,
                 "assets/agent_token_created.html",
                 {
-                    "page_title": "Enrolment Token - SORA ERP",
+                    "page_title": "Enrolment Token - Velldot ERP",
                     "token": token,
                     "raw_token": raw,
                     "server_url": base_url,
@@ -1188,7 +1188,7 @@ def agent_enrollment(request):
         request,
         "assets/agent_enrollment.html",
         {
-            "page_title": "Agent Enrolment - SORA ERP",
+            "page_title": "Agent Enrolment - Velldot ERP",
             "form": form,
             "tokens": tokens,
             "stats": stats,
@@ -1266,7 +1266,7 @@ def agent_detail(request, agent_id):
         request,
         "assets/agent_detail.html",
         {
-            "page_title": f"{agent.hostname} - Endpoint Agent - SORA ERP",
+            "page_title": f"{agent.hostname} - Endpoint Agent - Velldot ERP",
             "agent": agent,
             "stats": stats,
             "hardware": hardware,
@@ -1398,7 +1398,7 @@ def onboard_device(request):
     token = None
     error = ""
     context = {
-        "page_title": "Onboard a Device - SORA ERP",
+        "page_title": "Onboard a Device - Velldot ERP",
         "raw_token_entered": bool(raw_token),
         "error": error,
         "token": None,

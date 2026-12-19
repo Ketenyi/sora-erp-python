@@ -9,6 +9,7 @@ from django import forms
 from django.forms import formset_factory
 
 from apps.core.models import BankAccount, Client, Product, Quote, User
+from apps.core.services import document_defaults
 
 
 class StyledFormMixin:
@@ -49,7 +50,6 @@ class QuoteForm(StyledFormMixin, forms.Form):
         initial=date.today, widget=forms.DateInput(attrs={"type": "date"})
     )
     valid_until = forms.DateField(
-        initial=date.today() + timedelta(days=30),
         widget=forms.DateInput(attrs={"type": "date"}),
     )
     status = forms.ChoiceField(choices=STATUS_CHOICES, initial="draft")
@@ -58,7 +58,7 @@ class QuoteForm(StyledFormMixin, forms.Form):
         label="Discount amount",
     )
     tax_rate = forms.DecimalField(
-        min_value=Decimal("0"), initial=Decimal("16"), max_digits=5, decimal_places=2,
+        min_value=Decimal("0"), max_digits=5, decimal_places=2,
         label="Tax rate (%)",
     )
     notes = forms.CharField(
@@ -77,6 +77,16 @@ class QuoteForm(StyledFormMixin, forms.Form):
         if issue and valid and valid < issue:
             self.add_error("valid_until", "Valid until must be on or after the issue date.")
         return cleaned
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        defaults = document_defaults()
+        if not self.is_bound and "valid_until" not in self.initial:
+            self.fields["valid_until"].initial = date.today() + timedelta(
+                days=defaults["quote_valid_days"]
+            )
+        if not self.is_bound and "tax_rate" not in self.initial:
+            self.fields["tax_rate"].initial = defaults["tax_rate"]
 
 
 class QuoteItemForm(StyledFormMixin, forms.Form):

@@ -23,7 +23,7 @@
         <div style="padding:18px; display:flex; flex-direction:column; gap:14px;">
             {% for award in awards %}
             <div style="display:flex; gap:14px; padding-bottom:14px; border-bottom:1px solid #f1f5f9;">
-                <div style="width:44px; height:44px; border-radius:50%; background:#FFF8DC; display:flex; align-items:center; justify-content:center; flex-shrink:0;"><i class="fas {{ award.badge_icon }}" style="color:#b8860b; font-size:18px;"></i></div>
+                <div style="width:44px; height:44px; border-radius:50%; background:#FFF8DC; display:flex; align-items:center; justify-content:center; flex-shrink:0;"><i class="fas {{ award.badge_icon }}" style="color:#0759D1; font-size:18px;"></i></div>
                 <div style="flex:1;">
                     <div><strong>{{ award.employee_name }}</strong> received <span class="badge badge-primary">{{ award.badge_name }}</span> <span class="badge badge-info">+{{ award.points_earned }} pts</span></div>
                     <p style="margin:6px 0;">{{ award.message|default:award.reason }}</p>

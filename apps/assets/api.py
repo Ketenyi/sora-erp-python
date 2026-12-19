@@ -43,6 +43,10 @@ def _ok(payload: dict, status: int = 200) -> JsonResponse:
 
 def _decompress(body: bytes, encoding: str, max_bytes: int) -> bytes:
     if not encoding or encoding in {"identity", "none"}:
+        if len(body) > max_bytes:
+            raise AgentAPIError(
+                "The request body is too large.", status=413, code="payload_too_large"
+            )
         return body
     if encoding in {"zstd", "zstandard"}:
         if zstd is None:
@@ -111,14 +115,6 @@ def _read_json(request, max_bytes: int) -> dict:
     if not isinstance(payload, dict):
         raise AgentAPIError("The JSON body must be an object.", code="invalid_json")
     return payload
-
-
-def _parse_quietly(request, max_bytes: int) -> dict:
-    """Read an optional body (heartbeat) without rejecting empty requests."""
-    content_length = (request.headers.get("Content-Length") or "").strip()
-    if not content_length or content_length == "0":
-        return {}
-    return _read_json(request, max_bytes)
 
 
 def _enrollment_response(agent, secret: str, *, status: int = 201) -> JsonResponse:
@@ -250,6 +246,7 @@ def inventory(request):
             snapshot = agent_services.record_inventory(
                 agent, payload, ip_address=ip_address
             )
+            policy = agent_services.agent_policy()
             return _ok(
                 {
                     "agent_id": agent.pk,
@@ -257,6 +254,12 @@ def inventory(request):
                     "received_at": snapshot.received_at.isoformat(),
                     "collected_at": snapshot.collected_at.isoformat(),
                     "software_count": snapshot.software_count,
+                    "policy": {
+                        "heartbeat_seconds": policy["heartbeat_seconds"],
+                        "inventory_minutes": policy["inventory_minutes"],
+                        "software_limit": policy["software_limit"],
+                        "snapshot_retention": policy["snapshot_retention"],
+                    },
                     "server_time": timezone.now().isoformat(),
                 }
             )
@@ -276,7 +279,7 @@ def heartbeat(request):
         )
     try:
         agent = agent_services.authenticate_agent(request)
-        payload = _parse_quietly(request, MAX_HEARTBEAT_BYTES)
+        payload = _read_json(request, MAX_HEARTBEAT_BYTES)
         with tenant_context(agent.tenant):
             agent_services.record_heartbeat(agent, payload, ip_address=ip_address)
             policy = agent_services.agent_policy()

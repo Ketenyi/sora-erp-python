@@ -7,11 +7,14 @@ rows (managed from Settings > Multi-role manager) take precedence.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from functools import wraps
 
 from django.core.exceptions import PermissionDenied
 from django.utils import timezone
+
+logger = logging.getLogger(__name__)
 
 ADMIN_ROLES = {"admin", "super_admin", "system_admin"}
 
@@ -26,6 +29,7 @@ MODULES = (
     "helpdesk",
     "assets",
     "pos",
+    "signatures",
     "settings",
 )
 
@@ -69,6 +73,21 @@ ROLE_MODULE_MAP = {
     "engineer": ("projects", "rep"),
     "project_viewer": ("projects", "viewer"),
     "projects_viewer": ("projects", "viewer"),
+    # Signatures & digital cards
+    "signature_admin": ("signatures", "admin"),
+    "signatures_admin": ("signatures", "admin"),
+    "signature_manager": ("signatures", "admin"),
+    "signatures_manager": ("signatures", "admin"),
+    "signature_viewer": ("signatures", "viewer"),
+    "signatures_viewer": ("signatures", "viewer"),
+    # Module-scoped roles for tenant user management
+    "helpdesk_admin": ("helpdesk", "admin"),
+    "helpdesk_viewer": ("helpdesk", "viewer"),
+    "assets_admin": ("assets", "admin"),
+    "assets_viewer": ("assets", "viewer"),
+    "pos_admin": ("pos", "admin"),
+    "pos_cashier": ("pos", "rep"),
+    "pos_viewer": ("pos", "viewer"),
 }
 
 # Fallbacks for the legacy users.role column. The original app only mapped
@@ -86,12 +105,13 @@ PRIMARY_ROLE_FALLBACKS = {
         "helpdesk": "admin",
         "assets": "admin",
         "pos": "admin",
+        "signatures": "admin",
     },
     "sales": {"sales": "rep", "crm": "rep", "pos": "rep"},
     "accountant": {"accounts": "admin", "purchasing": "viewer", "projects": "viewer"},
     "viewer": {module: "viewer" for module in MODULES},
     "employee": {"hr": "employee", "projects": "rep"},
-    "hr_manager": {"hr": "admin", "projects": "viewer"},
+    "hr_manager": {"hr": "admin", "projects": "viewer", "signatures": "admin"},
 }
 
 IMPLIED_ACTIONS = {
@@ -170,7 +190,9 @@ class Access:
             return True
         if self.has_grant(module):
             return True
-        return self.module_roles.get(module) is not None
+        return self.module_roles.get(module) is not None or bool(
+            self.permissions.get(module)
+        )
 
     def has_submodule(self, module: str, submodule: str) -> bool:
         if self.is_admin:
@@ -279,6 +301,10 @@ class Access:
     @property
     def can_view_pos(self) -> bool:
         return self.has_module("pos")
+
+    @property
+    def can_view_signatures(self) -> bool:
+        return self.has_module("signatures")
 
     @property
     def can_view_settings(self) -> bool:
@@ -404,22 +430,93 @@ class Access:
             or self.has_grant_role("pos", GRANT_WRITE_ROLES)
         )
 
+    @property
+    def is_signatures_admin(self) -> bool:
+        return (
+            self.is_admin
+            or self.module_roles.get("signatures") == "admin"
+            or self.has_grant_role("signatures", GRANT_WRITE_ROLES)
+        )
+
 
 def _empty_access(user) -> Access:
     return Access(user=user)
 
 
+def _access_cache(user) -> dict:
+    cache = getattr(user, "_sora_access_by_tenant", None)
+    if cache is None:
+        cache = {}
+        user._sora_access_by_tenant = cache
+    return cache
+
+
+def clear_access_cache(user) -> None:
+    """Invalidate cached permissions after membership or role changes."""
+    if user is not None:
+        user._sora_access_by_tenant = {}
+
+
 def get_access(user) -> Access:
-    if user is None or not getattr(user, "is_authenticated", False):
+    if (
+        user is None
+        or not getattr(user, "is_authenticated", False)
+        or not getattr(user, "is_active", False)
+    ):
         return _empty_access(user)
 
-    cached = getattr(user, "_sora_access", None)
-    if cached is not None:
-        return cached
+    from apps.core.tenancy import ALL_TENANTS, current_tenant
+
+    tenant = current_tenant()
+    if getattr(user, "is_platform_admin", False):
+        cache_key = "platform"
+    elif tenant is None or tenant is ALL_TENANTS:
+        cache_key = "none" if tenant is None else "all"
+    else:
+        cache_key = tenant.pk
+
+    cache = _access_cache(user)
+    if cache_key in cache:
+        return cache[cache_key]
+
+    if getattr(user, "is_platform_admin", False):
+        access = Access(
+            user=user,
+            role_names={"platform_admin"},
+            module_roles={module: "admin" for module in MODULES},
+            is_admin=True,
+        )
+        cache[cache_key] = access
+        return access
+
+    # ERP permissions are only meaningful inside an active workspace membership.
+    # The legacy users.role column is intentionally not an authorization source.
+    if tenant is None or tenant is ALL_TENANTS:
+        access = _empty_access(user)
+        cache[cache_key] = access
+        return access
 
     try:
-        from apps.core.models import Permission, Role, RolePermission, UserModuleRole, UserRole
-        from apps.core.models import UserPermission
+        from apps.core.models import (
+            ModuleAccessGrant,
+            Permission,
+            Role,
+            RolePermission,
+            UserModuleRole,
+            UserPermission,
+            UserRole,
+        )
+        from apps.saas.models import TENANT_ADMIN_ROLES, TenantMembership
+
+        membership = TenantMembership.objects.filter(
+            tenant=tenant,
+            user_id=user.id,
+            status="active",
+        ).first()
+        if membership is None:
+            access = _empty_access(user)
+            cache[cache_key] = access
+            return access
 
         user_roles = list(
             UserRole.objects.filter(user_id=user.id).values_list("role_id", flat=True)
@@ -427,11 +524,11 @@ def get_access(user) -> Access:
         roles = list(
             Role.objects.filter(id__in=user_roles).values("id", "name", "display_name")
         )
-        if not roles and user.role:
-            roles = [{"id": None, "name": user.role, "display_name": user.role.title()}]
-
         role_names = {str(role["name"]).lower() for role in roles}
-        is_admin = bool(role_names & ADMIN_ROLES) or user.role in ADMIN_ROLES
+        role_names.add(membership.role)
+        is_admin = membership.role in TENANT_ADMIN_ROLES or bool(
+            role_names & ADMIN_ROLES
+        )
 
         module_roles: dict[str, str] = {}
         if is_admin:
@@ -442,9 +539,9 @@ def get_access(user) -> Access:
                 if mapping:
                     module, role_value = mapping
                     module_roles[module] = role_value
-            fallback = PRIMARY_ROLE_FALLBACKS.get(user.role or "", {})
-            for module, role_value in fallback.items():
-                module_roles.setdefault(module, role_value)
+            if membership.role == "manager":
+                for module, role_value in PRIMARY_ROLE_FALLBACKS["manager"].items():
+                    module_roles.setdefault(module, role_value)
 
             # Explicit module assignments win over derived roles.
             for assignment in UserModuleRole.objects.filter(user_id=user.id).values(
@@ -460,27 +557,16 @@ def get_access(user) -> Access:
 
         grants: list[dict] = []
         if not is_admin:
-            from apps.core.models import ModuleAccessGrant
-            from apps.core.tenancy import ALL_TENANTS, current_tenant
-
-            tenant = current_tenant()
-            if tenant is ALL_TENANTS:
-                grant_qs = ModuleAccessGrant.objects.unscoped()
-            elif tenant is not None:
-                grant_qs = ModuleAccessGrant.objects
-            else:
-                grant_qs = None
-            if grant_qs is not None:
-                grants = list(
-                    grant_qs.filter(user_id=user.id, is_active=True).values(
-                        "module",
-                        "submodule",
-                        "role",
-                        "scope",
-                        "project_id",
-                        "is_active",
-                    )
+            grants = list(
+                ModuleAccessGrant.objects.filter(user_id=user.id, is_active=True).values(
+                    "module",
+                    "submodule",
+                    "role",
+                    "scope",
+                    "project_id",
+                    "is_active",
                 )
+            )
 
         permissions: dict[str, set[str]] = {}
         role_ids = [role["id"] for role in roles if role["id"]]
@@ -513,19 +599,10 @@ def get_access(user) -> Access:
             is_admin=is_admin,
         )
     except Exception:
-        # During first boot (before migrations) or if RBAC tables are absent,
-        # fall back to the primary role so the app remains usable.
-        is_admin = user.role in ADMIN_ROLES
-        access = Access(
-            user=user,
-            role_names={user.role} if user.role else set(),
-            roles=[],
-            module_roles={m: "admin" for m in MODULES} if is_admin else PRIMARY_ROLE_FALLBACKS.get(user.role or "", {}),
-            permissions={},
-            is_admin=is_admin,
-        )
+        logger.exception("Could not resolve tenant permissions for user %s", user.pk)
+        access = _empty_access(user)
 
-    user._sora_access = access
+    cache[cache_key] = access
     return access
 
 

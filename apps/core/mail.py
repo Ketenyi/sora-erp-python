@@ -12,6 +12,7 @@ this module only decrypts them inside :func:`module_mail_config`.
 from __future__ import annotations
 
 import imaplib
+import poplib
 import logging
 from email.utils import formataddr
 
@@ -67,8 +68,8 @@ def _legacy_config() -> dict | None:
     if values.get("mail_enabled") != "true" or not values.get("mail_host"):
         return None
     encryption = values.get("mail_encryption", "tls")
-    address = values.get("mail_from_address") or "noreply@sora.com"
-    name = values.get("mail_from_name") or "SORA ERP"
+    address = values.get("mail_from_address") or "noreply@overdott.com"
+    name = values.get("mail_from_name") or "Velldot ERP"
     return {
         "source": "workspace",
         "identity": None,
@@ -208,6 +209,7 @@ def send_template_email(
     default_subject: str = "",
     default_body: str = "",
     html_message: str | None = None,
+    attachments=None,
     fail_silently: bool = False,
 ) -> int:
     subject, body = render_email_template(
@@ -222,6 +224,7 @@ def send_template_email(
         body,
         recipients,
         html_message=html_message,
+        attachments=attachments,
         fail_silently=fail_silently,
     )
 
@@ -231,7 +234,11 @@ def verify_identity(identity, recipient: str | None = None) -> tuple[bool, str]:
 
     problems: list[str] = []
     smtp_ok = False
-    imap_ok = not identity.imap_host
+    inbound_ok = (
+        not identity.imap_host
+        if identity.inbound_protocol == "imap"
+        else not identity.pop3_host
+    )
 
     if identity.smtp_host:
         try:
@@ -252,7 +259,7 @@ def verify_identity(identity, recipient: str | None = None) -> tuple[bool, str]:
     else:
         problems.append("SMTP host is not configured.")
 
-    if identity.imap_host:
+    if identity.inbound_protocol == "imap" and identity.imap_host:
         try:
             if identity.imap_encryption == "ssl":
                 mailbox = imaplib.IMAP4_SSL(
@@ -272,9 +279,37 @@ def verify_identity(identity, recipient: str | None = None) -> tuple[bool, str]:
                     mailbox.logout()
                 except Exception:
                     pass
-            imap_ok = True
+            inbound_ok = True
         except Exception as exc:
             problems.append(f"IMAP: {exc}")
+    elif identity.inbound_protocol == "pop3" and identity.pop3_host:
+        try:
+            if identity.pop3_encryption == "ssl":
+                mailbox = poplib.POP3_SSL(
+                    identity.pop3_host,
+                    identity.pop3_port or 995,
+                    timeout=20,
+                )
+            else:
+                mailbox = poplib.POP3(
+                    identity.pop3_host,
+                    identity.pop3_port or 110,
+                    timeout=20,
+                )
+                if identity.pop3_encryption == "tls":
+                    mailbox.stls()
+            try:
+                mailbox.user(identity.pop3_username)
+                mailbox.pass_(identity.pop3_password_plain)
+                mailbox.stat()
+            finally:
+                try:
+                    mailbox.quit()
+                except Exception:
+                    pass
+            inbound_ok = True
+        except Exception as exc:
+            problems.append(f"POP3: {exc}")
 
     sent_note = ""
     if smtp_ok and recipient:
@@ -291,7 +326,7 @@ def verify_identity(identity, recipient: str | None = None) -> tuple[bool, str]:
             message = EmailMultiAlternatives(
                 subject=f"Test message from {identity.from_name}",
                 body=(
-                    "This is a delivery test from SORA ERP.\n\n"
+                    "This is a delivery test from Velldot ERP.\n\n"
                     f"Sender identity: {identity.name} <{identity.from_email}>\n"
                     f"Module: {identity.get_module_display()}\n"
                 ),
@@ -304,7 +339,7 @@ def verify_identity(identity, recipient: str | None = None) -> tuple[bool, str]:
         except Exception as exc:
             problems.append(f"Send: {exc}")
 
-    ok = smtp_ok and imap_ok and not problems
+    ok = smtp_ok and inbound_ok and not problems
     identity.last_error = "\n".join(problems)[:4000]
     identity.last_verified_at = timezone.now() if ok else None
     identity.save(update_fields=["last_error", "last_verified_at", "updated_at"])
